@@ -3,6 +3,7 @@ import { loadTargets, saveTarget, monthsIn, renameRepTarget } from './_targets.j
 import { loadNotes, saveNote, renameRepNotes } from './_notes.js';
 import { forecastSections, monthBuyers } from './_forecast.js';
 import { liveSections } from './_live.js';
+import { blessSections, BLESS_TABS } from './_blessfield.js';
 import { odooConfig, odooVersion, call, sr, nm, nid, fieldsOf, needModel } from './_odoo.js';
 import { parsePeriod, monthPeriod, dayList } from './_period.js';
 import { adSpend, profitTiles } from './_profit.js';
@@ -13,7 +14,7 @@ import { growthSections } from './_growth.js';
 
 const TZ = process.env.DASHBOARD_TZ || 'Africa/Cairo';
 
-const TABS = ['live', 'brief', 'suppliers', 'raw', 'packaging', 'finished', 'inventory', 'sales', 'distributors', 'people', 'growth', 'forecast', 'profit', 'in', 'out', 'trial', 'pnl', 'balance', 'hr'];
+const TABS = ['live', 'org', 'visits', 'customers', 'delivery', 'deals', 'quality', 'online', 'app', 'brief', 'suppliers', 'raw', 'packaging', 'finished', 'inventory', 'sales', 'distributors', 'people', 'growth', 'forecast', 'profit', 'in', 'out', 'trial', 'pnl', 'balance', 'hr'];
 const pad = (n) => String(n).padStart(2, '0');
 const n0 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const pct = (a, b) => (b ? (a / b) * 100 : 0);
@@ -146,6 +147,7 @@ function build(tab, cfg, ctx) {
 
   if (tab === 'growth') return growthSections(cfg, ctx, { section });
   if (tab === 'forecast') return forecastSections(cfg, ctx, { section, kindP });
+  if (BLESS_TABS.includes(tab)) return blessSections(tab, cfg, ctx, { section, tile });
   if (tab === 'live') return liveSections(cfg, { section }, ctx.lvm === 'prev', ctx.lvx);
   if (tab === 'brief') return briefSections(cfg, ctx, { section, tile, bd, COL, costsOf, daily, sum, pct, n0, dt, dtEnd });
 
