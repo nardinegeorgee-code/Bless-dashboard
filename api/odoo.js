@@ -474,6 +474,7 @@ function build(tab, cfg, ctx) {
     }, 'City comes from the delivery address on the order.'),
   ];
   if (tab === 'people') return [
+      section('portfolio', 'Distributors of each salesperson', 'repdist', () => portfolioSection(cfg, ctx), 'Click a salesperson to see every distributor: in their zones (from Odoo\'s Field Sales) and anyone they sold to in the last 12 months. Active = ordered in the last 45 days, gone quiet = 46 to 90 days, lost = longer. Online orders are left out.'),
       section('reps', 'Sales by salesperson', 'reps', async () => {
         const m12 = monthsBack(12), start = [ps, s, m12[0] + '-01'].sort()[0];
         // Which field holds the salesperson? Odoo's own "Salesperson" is user_id, but shops often add their own, so look at every
@@ -562,7 +563,6 @@ function build(tab, cfg, ctx) {
         let staleReps = []; try { const nt = await loadNotes(); const set = new Set(targets.keys()); for (const k of Object.keys(nt)) { const r = k.split('|')[1]; if (r) set.add(r); } staleReps = [...set].filter((n) => !currentNames.includes(n)).sort(); } catch (err) { /* no database */ }
         return { people, currentNames: currentNames.slice().sort(), staleReps, empty: 'No confirmed orders in the last 12 months.', source: used.length ? 'Salesperson read from: ' + used.join(', ') + '.' : 'No salesperson is filled in on the orders of the last 12 months.' };
       }, 'Salesperson is the one on the sales order (and on the invoice). Amounts are before tax. City is taken from the delivery address on the order (the customer address when there is none), and the distributor is the customer on the order. The lists follow the dates you picked; the month chart always shows the last 12 months.'),
-      section('portfolio', 'Distributors of each salesperson', 'repdist', () => portfolioSection(cfg, ctx), 'Click a salesperson to see every distributor: in their zones (from Odoo\'s Field Sales) and anyone they sold to in the last 12 months. Active = ordered in the last 45 days, gone quiet = 46 to 90 days, lost = longer. Online orders are left out.'),
   ];
 
 
