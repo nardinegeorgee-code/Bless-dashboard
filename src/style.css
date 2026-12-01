@@ -2539,3 +2539,22 @@ body{margin:0}
 @media (max-width:760px){.pl-row{grid-template-columns:1fr}.pl-months{grid-template-columns:repeat(2,minmax(0,1fr))}.pl-acts li{grid-template-columns:1fr auto}.pl-k{grid-column:1/-1;width:auto}}
 .pl-card .lv-kvs{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media (max-width:760px){.pl-card .lv-kvs{grid-template-columns:1fr 1fr}}
+
+/* ---------- Distributors of each salesperson ---------- */
+.rd{display:grid;gap:8px}
+.rd-rep{border:1px solid var(--line);border-radius:18px;background:var(--surface-2);overflow:hidden}.rd-rep.open{background:var(--card);box-shadow:var(--sh-1)}
+.rd-top{display:grid;grid-template-columns:auto minmax(0,1.4fr) minmax(140px,1fr) auto;gap:14px;align-items:center;width:100%;padding:12px 16px;border:0;background:none;color:inherit;text-align:left;cursor:pointer}
+.rd-nm{display:grid;gap:3px;min-width:0}.rd-nm b{font-family:var(--f-serif);font-size:1.05rem}.rd-nm small{font-size:.76rem;color:var(--muted)}
+.rd-stack{display:flex;height:6px;border-radius:3px;overflow:hidden;max-width:320px;gap:1px}.rd-stack i{display:block}
+.rd-sales{display:grid;gap:4px;justify-items:end}.rd-sales i{display:block;height:6px;border-radius:3px;background:var(--grad);justify-self:stretch;max-width:100%}
+.rd-car{color:var(--muted)}
+.rd-body{padding:0 16px 14px;display:grid;gap:10px}
+.rd-filt{display:flex;gap:6px;flex-wrap:wrap}
+.rd-chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:5px 11px;font-size:.76rem;font-weight:600;color:var(--ink);cursor:pointer}.rd-chip b{color:var(--c)}
+.rd-chip.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 12%,var(--card))}
+.rd-tw{overflow:auto;border:1px solid var(--line);border-radius:14px;max-height:560px}
+.rd-t{width:100%;border-collapse:collapse;font-size:.82rem}
+.rd-t th{position:sticky;top:0;background:var(--surface-2);text-align:left;font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:9px 10px;white-space:nowrap;z-index:1}
+.rd-t td{padding:8px 10px;border-top:1px solid var(--line);white-space:nowrap}.rd-t td:first-child{white-space:normal;min-width:180px}
+.rd-t .num{text-align:right;font-variant-numeric:tabular-nums}.rd-late{color:#D64545;font-weight:700}.rd-out{color:var(--muted);font-style:italic}
+@media (max-width:760px){.rd-top{grid-template-columns:auto 1fr;}.rd-sales{grid-column:1/-1;justify-items:start}.rd-car{display:none}}
