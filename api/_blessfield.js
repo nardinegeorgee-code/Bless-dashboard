@@ -48,7 +48,7 @@ export function blessSections(tab, cfg, ctx, { section, tile }) {
   const safe = (p) => p.catch(() => []);
   const channels = () => once('ch', () => safe(sr(cfg, 'bless.sales.channel', [['active', 'in', [true, false]]], ['name', 'code', 'manager_id'], { limit: 50 })));
   const orders = () => once('so', async () => (await sr(cfg, 'sale.order', [['state', 'in', ['sale', 'cancel', 'draft', 'sent']], ['date_order', '>=', from], ['date_order', '<=', to]],
-    ['name', 'state', 'date_order', 'partner_id', 'user_id', 'team_id', 'amount_untaxed', 'bless_channel_id', 'bless_sales_manager_id', 'bless_zone_id', 'bless_source', 'bless_state', 'bless_reject_reason', 'bless_cancel_reason', 'bless_cancelled_by', 'bless_order_no_gps', 'bless_offline_at', 'bless_band_id', 'bless_discount_label', 'bless_discount_over', 'bless_discount_manual', 'bless_bonus_earned', 'bless_bonus_used', 'bless_bonus_left', 'bless_bonus_products', 'bless_bonus_credit', 'bless_bonus_status', 'bless_level_reached', 'shopify_gateway_names', 'shopify_order_name', 'commitment_date'],
+    ['name', 'state', 'date_order', 'partner_id', 'user_id', 'team_id', 'amount_untaxed', 'bless_channel_id', 'bless_sales_manager_id', 'bless_zone_id', 'bless_source', 'bless_state', 'bless_reject_reason', 'bless_cancel_reason', 'bless_cancelled_by', 'bless_order_no_gps', 'bless_offline_at', 'bless_band_id', 'bless_discount_label', 'bless_discount_over', 'bless_discount_manual', 'bless_bonus_earned', 'bless_bonus_used', 'bless_bonus_left', 'bless_bonus_products', 'bless_bonus_credit', 'bless_bonus_status', 'bless_level_reached', 'shopify_gateway_names', 'shopify_order_name', 'commitment_date', 'bless_channel', 'bless_rebate_used'],
     { app: 'Sales', limit: 60000 })).map((o) => ({ ...o, day: cairo(o.date_order) })).filter((o) => inP(o.day)));
   const sold = async () => (await orders()).filter((o) => o.state === 'sale');
   const chCode = async () => { const m = new Map(); for (const c of await channels()) m.set(c.id, c.code || ''); return m; };
@@ -60,9 +60,10 @@ export function blessSections(tab, cfg, ctx, { section, tile }) {
     for (const o of await safe(sr(cfg, 'sale.order', [['state', '=', 'sale']], ['partner_id', 'date_order'], { app: 'Sales', limit: 80000, order: 'date_order asc' }))) { const k = nid(o.partner_id); if (k && !m.has(k)) m.set(k, cairo(o.date_order)); }
     return m;
   });
-  const capVisits = (list) => { // BLESS: each customer counts up to what its class asks a month
+  const rules = () => once('rules', async () => { try { const c = (await call(cfg, 'res.company', 'search_read', [[]], { fields: ['bless_visits_a', 'bless_visits_b', 'bless_visits_c', 'bless_visit_gate_pct'], limit: 1 }))[0] || {}; return { A: c.bless_visits_a || 4, B: c.bless_visits_b || 2, C: c.bless_visits_c || 1, gate: c.bless_visit_gate_pct || 100 }; } catch (e) { return { ...CLS_NEED, gate: 100 }; } });
+  const capVisits = (list, R = CLS_NEED) => { // BLESS: each customer counts up to what its class asks a month
     const c = new Map(); let n = 0;
-    for (const v of list) { const k = v.day.slice(0, 7) + '|' + nid(v.partner_id), need = CLS_NEED[v.partner_class] || 1, had = c.get(k) || 0; if (had < need) { n++; c.set(k, had + 1); } }
+    for (const v of list) { const k = v.day.slice(0, 7) + '|' + nid(v.partner_id), need = R[v.partner_class] || 1, had = c.get(k) || 0; if (had < need) { n++; c.set(k, had + 1); } }
     return n;
   };
   const done = (v) => v.state === 'done';
@@ -111,7 +112,7 @@ export function blessSections(tab, cfg, ctx, { section, tile }) {
   /* ---------------- Visits ---------------- */
   if (tab === 'visits') return [
     section('vi-kpi', `Visits (${ctx.monthLabel})`, 'kpi', async () => {
-      const v = await visits(), d = v.filter(done), tg = await targets(), vt = tg.reduce((a, t) => a + n0(t.visit_target), 0), cap = capVisits(d);
+      const v = await visits(), d = v.filter(done), tg = await targets(), vt = tg.reduce((a, t) => a + n0(t.visit_target), 0), cap = capVisits(d, await rules());
       const timed = d.filter((x) => x.duration_min > 0), ordered = d.filter((x) => x.outcome === 'order');
       return { tiles: [
         tile('Visits made', d.length, 'int', { sub: `${cap} as BLESS counts them${vt ? ` · target ${vt} (${Math.round(pc(cap, vt))}%)` : ''}` }),
@@ -122,10 +123,10 @@ export function blessSections(tab, cfg, ctx, { section, tile }) {
       ] };
     }),
     section('vi-rep', 'Visits by rep', 'table', async () => {
-      const v = await visits(), tg = await targets(), TM = new Map();
+      const v = await visits(), tg = await targets(), TM = new Map(), R0 = await rules();
       for (const t of tg) { const k = nm(t.user_id); TM.set(k, (TM.get(k) || 0) + n0(t.visit_target)); }
       const rows = group(v, (x) => nm(x.user_id), () => ({ list: [] }), (g, x) => g.list.push(x)).map((g) => {
-        const d = g.list.filter(done), timed = d.filter((x) => x.duration_min > 0), cap = capVisits(d), t = TM.get(g.name) || 0;
+        const d = g.list.filter(done), timed = d.filter((x) => x.duration_min > 0), cap = capVisits(d, R0), t = TM.get(g.name) || 0;
         return { name: g.name, made: d.length, counted: cap, target: t || null, pctT: t ? pc(cap, t) : null, strike: pc(d.filter((x) => x.outcome === 'order').length, d.length), mins: timed.length ? Math.round(timed.reduce((a, x) => a + x.duration_min, 0) / timed.length) : null, joint: d.filter((x) => x.kind === 'joint').length, flagged: d.filter((x) => x.flagged).length, planned: g.list.filter((x) => x.state === 'planned').length };
       }).sort((a, b) => b.counted - a.counted);
       return { columns: [str('name', 'Rep'), int('counted', 'Counted', { bar: true }), int('target', 'Visit target'), pct('pctT', 'Of target'), int('made', 'Made'), pct('strike', 'Ended in order'), int('mins', 'Avg minutes'), int('joint', 'Joint visits'), int('flagged', 'Flagged'), int('planned', 'Still planned')], rows, empty: 'No visits in these dates.' };
@@ -297,6 +298,12 @@ export function blessSections(tab, cfg, ctx, { section, tile }) {
       const rows = group(l, (x) => (x.bless_state === 'rejected' ? 'Rejected: ' + x.bless_reject_reason : 'Cancelled: ' + x.bless_cancel_reason), () => ({ n: 0, value: 0 }), (g, x) => { g.n++; g.value += n0(x.amount_untaxed); }).sort((a, b) => b.value - a.value);
       return { columns: [str('name', 'Reason'), money('value', 'Value', { bar: true }), int('n', 'Orders')], rows, initial: 15, empty: 'No reasons recorded.' };
     }),
+    section('qa-ret', 'Customer returns in progress', 'table', async () => {
+      const r = await safe(sr(cfg, 'bless.return', [['submitted_at', '>=', from]], ['name', 'partner_id', 'user_id', 'source', 'resolution', 'state', 'amount_total', 'submitted_at', 'reject_reason'], { limit: 2000 }));
+      const S = { submitted: 'Waiting for team leader', approved: 'Approved: driver takes it', custody: 'With the sales rep', in_car: 'In the car', received: 'Received at the warehouse', exchange: 'Replacement on its way', done: 'Completed', rejected: 'Rejected', cancel: 'Cancelled' };
+      const R = { same: 'Same item again', other: 'Other items', credit: 'Credit on account', deduct: 'Taken off the delivery invoice' };
+      return { columns: [str('name', 'Return'), str('when', 'Sent'), str('customer', 'Customer'), str('rep', 'Rep'), str('state', 'Where it is'), str('res', 'Customer wants'), money('amount', 'Value (before VAT)', { bar: true })], rows: r.map((x) => ({ name: x.name, when: cairo(x.submitted_at), customer: nm(x.partner_id), rep: nm(x.user_id), state: S[x.state] || x.state, res: R[x.resolution] || x.resolution, amount: x.amount_total })), empty: 'No customer return in these dates.' };
+    }),
     section('qa-gps', 'Location checks: suspicious GPS', 'table', async () => {
       const p = (await gps()).filter((x) => x.suspicious && x.review !== 'ok');
       return { columns: [str('when', 'When'), str('who', 'Person'), str('kind', 'For'), str('customer', 'Customer'), int('far', 'From the pin (m)'), str('signs', 'Signs'), str('review', 'Checked')], rows: p.map((x) => ({ when: cairo(x.done_at), who: nm(x.user_id), kind: LABEL.kind[x.kind] || x.kind, customer: nm(x.partner_id), far: x.distance || null, signs: String(x.flags || '').replace(/[,_]/g, ' '), review: x.review === 'fake' ? 'Not real' : 'Not checked yet' })), initial: 15, empty: 'No suspicious position. The phones\' GPS looks genuine.' };
@@ -306,12 +313,12 @@ export function blessSections(tab, cfg, ctx, { section, tile }) {
   /* ---------------- Online ---------------- */
   if (tab === 'online') return [
     section('on-kpi', `Online channels (${ctx.monthLabel})`, 'kpi', async () => {
-      const o = await sold(), code = await chCode(), on = o.filter((x) => ONLINE.test(code.get(nid(x.bless_channel_id)) || '')), shop = on.filter((x) => /SHOP/i.test(code.get(nid(x.bless_channel_id)) || '')), ecom = on.filter((x) => /ECOM/i.test(code.get(nid(x.bless_channel_id)) || ''));
+      const o = await sold(), code = await chCode(), isOn = (x) => !!x.bless_channel || ONLINE.test(code.get(nid(x.bless_channel_id)) || ''), on = o.filter(isOn), shop = on.filter((x) => x.bless_channel === 'shopify' || (!x.bless_channel && /SHOP/i.test(code.get(nid(x.bless_channel_id)) || ''))), ecom = on.filter((x) => !shop.includes(x));
       const v = (l) => l.reduce((a, x) => a + n0(x.amount_untaxed), 0), all = v(o);
       return { tiles: [
         tile('Online sales', v(on), 'money', { sub: `${on.length} orders · ${Math.round(pc(v(on), all) || 0)}% of all sales` }),
         tile('Shopify', v(shop), 'money', { sub: `${shop.length} orders · average ${shop.length ? Math.round(v(shop) / shop.length) : 0} EGP` }),
-        tile('noon & Amazon', v(ecom), 'money', { sub: `${ecom.length} orders · average ${ecom.length ? Math.round(v(ecom) / ecom.length) : 0} EGP` }),
+        tile('noon & Amazon', v(ecom), 'money', { sub: `${ecom.length} orders (${ecom.filter((x) => x.bless_channel === 'noon').length} from noon) · average ${ecom.length ? Math.round(v(ecom) / ecom.length) : 0} EGP` }),
         tile('Online customers', new Set(on.map((x) => nid(x.partner_id))).size, 'int', { sub: 'different buyers in these dates' }),
       ] };
     }),
@@ -319,6 +326,43 @@ export function blessSections(tab, cfg, ctx, { section, tile }) {
       const o = await sold(), code = await chCode(), on = o.filter((x) => ONLINE.test(code.get(nid(x.bless_channel_id)) || ''));
       const rows = group(on, (x) => x.day, () => ({ shop: 0, ecom: 0, orders: 0 }), (g, x) => { g.orders++; if (/SHOP/i.test(code.get(nid(x.bless_channel_id)) || '')) g.shop += n0(x.amount_untaxed); else g.ecom += n0(x.amount_untaxed); }).map((g) => ({ ...g, total: g.shop + g.ecom })).sort((a, b) => (a.name < b.name ? 1 : -1));
       return { columns: [str('name', 'Day'), money('total', 'Online sales', { bar: true }), money('shop', 'Shopify'), money('ecom', 'noon & Amazon'), int('orders', 'Orders')], rows, initial: 14, empty: 'No online orders.' };
+    }),
+    section('on-noon', 'noon: orders, fees and payouts', 'kpi', async () => {
+      const o = (await safe(sr(cfg, 'bless.noon.order', [['placed_at', '>=', from], ['placed_at', '<=', to]], ['name', 'placed_at', 'item_count', 'amount', 'fees', 'payout', 'state', 'returned_count', 'noon_status'], { limit: 5000 }))).filter((x) => inP(cairo(x.placed_at)));
+      const sum = (k) => o.reduce((a, x) => a + n0(x[k]), 0);
+      return { tiles: [
+        tile('Sold on noon (with VAT)', sum('amount'), 'money', { sub: `${o.length} orders · ${sum('item_count')} items` }),
+        tile('noon fees', sum('fees'), 'money', { goodDown: true, sub: Math.round(pc(Math.abs(sum('fees')), sum('amount')) || 0) + '% of what sold' }),
+        tile('Paid out by noon', sum('payout'), 'money', { sub: `${o.filter((x) => x.state === 'booked').length} booked in Odoo · ${o.filter((x) => ['to_book', 'review'].includes(x.state)).length} to book or review` }),
+        tile('Returned items', sum('returned_count'), 'int', { goodDown: true, sub: o.filter((x) => x.state === 'dropped').length + ' orders not delivered' }),
+      ] };
+    }),
+    section('on-noonstock', 'noon stock against Odoo\'s Noon warehouse', 'table', async () => {
+      const p = await safe(sr(cfg, 'bless.noon.product', [], ['partner_sku', 'title', 'product_id', 'noon_qty', 'odoo_qty', 'difference', 'noon_price', 'live', 'state', 'issues'], { limit: 500 }));
+      const L = { new: 'Not checked', same: 'Same', differs: 'Differs', missing: 'Not on noon', error: 'Error' };
+      const rows = p.map((x) => ({ name: x.title || nm(x.product_id) || x.partner_sku, sku: x.partner_sku, noon: n0(x.noon_qty), odoo: n0(x.odoo_qty), diff: n0(x.difference), price: x.noon_price || null, live: x.live ? 'Live' : 'Not live' + (x.issues ? ': ' + String(x.issues).slice(0, 60) : ''), state: L[x.state] || x.state })).sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
+      return { columns: [str('name', 'Product on noon'), str('sku', 'SKU'), int('noon', 'Stock at noon', { bar: true }), int('odoo', 'Noon warehouse in Odoo'), int('diff', 'Difference'), money('price', 'Price on noon'), str('live', 'On the site'), str('state', 'Check')], rows, initial: 15, empty: 'No noon products listed.' };
+    }, 'Difference = Odoo\'s Noon warehouse less what noon holds. Anything not zero is worth checking with noon.'),
+    section('on-abc', 'Delivery company (ABC Cargo) statements', 'table', async () => {
+      const st = await safe(sr(cfg, 'bless.courier.statement', [['date', '>=', s], ['date', '<=', e]], ['name', 'date', 'state', 'line_count', 'delivered_count', 'returned_count', 'todo_count', 'manual_count', 'error_count', 'credit_note_count', 'cod_total', 'fee_total', 'net_total'], { limit: 200 }));
+      return { columns: [str('name', 'Statement'), str('date', 'Date'), int('pk', 'Packages'), int('del', 'Delivered'), int('ret', 'Returned'), money('cod', 'Cash collected', { bar: true }), money('fee', 'Shipping fees'), money('net', 'To be transferred'), str('todo', 'Still to do')], rows: st.map((x) => ({ name: x.name, date: x.date, pk: x.line_count, del: x.delivered_count, ret: x.returned_count, cod: x.cod_total, fee: x.fee_total, net: x.net_total, todo: [x.todo_count ? x.todo_count + ' to apply' : '', x.manual_count ? x.manual_count + ' to check by hand' : '', x.error_count ? x.error_count + ' failed' : '', x.credit_note_count ? x.credit_note_count + ' credit notes needed' : ''].filter(Boolean).join(' · ') || (x.state === 'done' ? 'Applied' : '') })).sort((a, b) => (a.date < b.date ? 1 : -1)), empty: 'No ABC Cargo statement in these dates.' };
+    }, 'ABC Cargo delivers the web-shop orders and collects cash on delivery.'),
+    section('on-abcwhy', 'Why web-shop packages came back', 'table', async () => {
+      const ids = (await safe(sr(cfg, 'bless.courier.statement', [['date', '>=', s], ['date', '<=', e]], ['name'], { limit: 200 }))).map((x) => x.id);
+      const l = ids.length ? await safe(sr(cfg, 'bless.courier.statement.line', [['statement_id', 'in', ids], ['kind', '=', 'returned'], ['superseded', '=', false]], ['reason', 'courier_status', 'condition', 'fee'], { limit: 5000 })) : [];
+      const rows = group(l, (x) => String(x.reason || x.courier_status || 'No reason given').trim().slice(0, 80), () => ({ n: 0, damaged: 0, fee: 0 }), (g, x) => { g.n++; if (x.condition === 'damaged') g.damaged++; g.fee += n0(x.fee); }).sort((a, b) => b.n - a.n);
+      return { columns: [str('name', 'Reason'), int('n', 'Packages', { bar: true }), int('damaged', 'Came back damaged'), money('fee', 'Fees paid on them')], rows, initial: 12, empty: 'No package came back.' };
+    }),
+    section('on-health', 'Shopify connection', 'kpi', async () => {
+      const a = (await safe(sr(cfg, 'shopify.account', [], ['name', 'state', 'last_sync', 'dashboard_orders_today', 'dashboard_orders_30d', 'dashboard_sales_30d', 'dashboard_sync_pending', 'dashboard_picking_errors', 'dashboard_products_to_push', 'dashboard_payout_errors', 'job_failed_count', 'webhook_state'], { limit: 5 })))[0];
+      if (!a) return { tiles: [] };
+      const L = { draft: 'Disconnected', connected: 'Connected', error: 'Connection error' };
+      return { tiles: [
+        tile('Shopify store', L[a.state] || a.state, 'str', { sub: `${a.name} · last sync ${a.last_sync ? String(a.last_sync).slice(0, 16) + ' UTC' : 'never'}${a.webhook_state === 'registered' ? ' · real-time on' : ''}` }),
+        tile('Orders today', n0(a.dashboard_orders_today), 'int', { sub: `${n0(a.dashboard_orders_30d)} in the last 30 days · ${Math.round(n0(a.dashboard_sales_30d)).toLocaleString('en-US')} EGP` }),
+        tile('Waiting to sync', n0(a.dashboard_sync_pending), 'int', { goodDown: true, sub: `${n0(a.dashboard_picking_errors)} delivery errors · ${n0(a.job_failed_count)} failed jobs` }),
+        tile('Products to push', n0(a.dashboard_products_to_push), 'int', { goodDown: true, sub: n0(a.dashboard_payout_errors) + ' payout errors' }),
+      ] };
     }),
     section('on-pay', 'How Shopify customers pay', 'table', async () => {
       const o = (await sold()).filter((x) => x.shopify_gateway_names || x.shopify_order_name);
@@ -344,8 +388,117 @@ export function blessSections(tab, cfg, ctx, { section, tile }) {
       const rows = a.map((x) => ({ name: x.name || nm(x.user_id), role: LABEL.role[x.role] || '', last: x.last_login ? cairo(x.last_login) : 'never', phones: x.session_count || 0, orders: O.get(x.name || nm(x.user_id)) || 0, visits: V.get(x.name || nm(x.user_id)) || 0, wrong: x.failed_count || 0 })).sort((a2, b) => (a2.last < b.last ? 1 : -1));
       return { columns: [str('name', 'Person'), str('role', 'In the app'), str('last', 'Last sign-in'), int('orders', 'App orders', { bar: true }), int('visits', 'Visits made'), int('phones', 'Phones signed in'), int('wrong', 'Wrong passwords')], rows, initial: 40, empty: 'No app accounts.' };
     }, 'Orders and visits follow the dates you picked; sign-ins are as of now.'),
+    section('ap-ops', 'Work the phones sent', 'table', async () => {
+      const ops = (await safe(sr(cfg, 'bless.app.op', [['at', '>=', from], ['at', '<=', to]], ['user_id', 'method', 'state', 'offline', 'error', 'gps_suspicious', 'at'], { limit: 20000 }))).filter((x) => inP(cairo(x.at)));
+      const rows = group(ops, (x) => nm(x.user_id) || 'Unknown', () => ({ n: 0, offline: 0, failed: 0, susp: 0, why: new Map() }), (g, x) => { g.n++; if (x.offline) g.offline++; if (x.state === 'failed') { g.failed++; const w = String(x.error || '').split('\n')[0].slice(0, 70); if (w) g.why.set(w, (g.why.get(w) || 0) + 1); } if (x.gps_suspicious) g.susp++; })
+        .map((g) => ({ name: g.name, n: g.n, offline: g.offline, failed: g.failed, susp: g.susp, why: [...g.why].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([w, k]) => `${w} (${k})`).join(' · ') })).sort((a, b) => b.n - a.n);
+      return { columns: [str('name', 'Person'), int('n', 'Pieces of work', { bar: true }), int('offline', 'Done without network'), int('failed', 'Refused'), int('susp', 'Suspicious location'), str('why', 'Why refused')], rows, empty: 'No work sent from the phones in these dates.' };
+    }, 'Orders, visits, pins and returns the apps sent. «Refused» means the server did not accept it: worth a look.'),
+    section('ap-phones', 'Phones signed in now', 'table', async () => {
+      const ss = await safe(sr(cfg, 'bless.app.session', [], ['user_id', 'app', 'device', 'last_seen', 'has_push'], { limit: 500, order: 'last_seen desc' }));
+      const A = { sales: 'Sales app', ceo: 'CEO dashboard', driver: 'Driver app' };
+      return { columns: [str('name', 'Person'), str('app', 'App'), str('device', 'Phone / browser'), str('last', 'Last used'), str('push', 'Notifications')], rows: ss.map((x) => ({ name: nm(x.user_id), app: A[x.app] || x.app, device: String(x.device || '').slice(0, 60), last: x.last_seen ? String(x.last_seen).slice(0, 16) + ' UTC' : '', push: x.has_push ? 'On' : 'Off' })), initial: 25, empty: 'No phone signed in.' };
+    }),
+  ];
+  /* ---------------- Gifts & samples ---------------- */
+  if (tab === 'gifts') return [
+    section('gf-kpi', 'Gift and sample budgets this month', 'kpi', async () => {
+      const d = await safe(sr(cfg, 'bless.gift.department', [['active', '=', true]], ['name', 'is_reserve', 'month_budget', 'month_spent', 'month_committed', 'month_remaining', 'month_pct', 'request_count'], { limit: 50 }));
+      const b = d.filter((x) => !x.is_reserve), r = d.find((x) => x.is_reserve), sum = (k) => b.reduce((a, x) => a + n0(x[k]), 0);
+      return { tiles: [
+        tile('Monthly budgets', sum('month_budget'), 'money', { sub: b.length + ' budget holders' }),
+        tile('Spent', sum('month_spent'), 'money', { sub: Math.round(pc(sum('month_spent'), sum('month_budget')) || 0) + '% of the budgets' }),
+        tile('Committed', sum('month_committed'), 'money', { sub: 'approved, not issued yet, and samples in reps\' bags' }),
+        tile('Remaining', sum('month_remaining'), 'money', { sub: r ? `reserve ${Math.round(n0(r.month_remaining)).toLocaleString('en-US')} EGP left` : '' }),
+        tile('Requests to approve', d.reduce((a, x) => a + n0(x.request_count), 0), 'int', { goodDown: true }),
+      ] };
+    }),
+    section('gf-dep', 'By budget holder', 'table', async () => {
+      const d = await safe(sr(cfg, 'bless.gift.department', [['active', '=', true]], ['name', 'is_reserve', 'month_budget', 'month_spent', 'month_committed', 'month_remaining', 'month_pct', 'request_count'], { limit: 50 }));
+      return { columns: [str('name', 'Budget holder'), money('spent', 'Spent', { bar: true }), money('budget', 'Budget'), pct('pct', 'Used'), money('committed', 'Committed'), money('left', 'Remaining'), int('req', 'To approve')], rows: d.map((x) => ({ name: x.name + (x.is_reserve ? ' (reserve)' : ''), spent: x.month_spent, budget: x.month_budget, pct: x.month_pct, committed: x.month_committed, left: x.month_remaining, req: x.request_count })).sort((a, b) => b.spent - a.spent) };
+    }, 'A request beyond its budget waits for the reserve, which tops the department up for that month.'),
+    section('gf-why', 'What the goods were given for', 'table', async () => {
+      const rq = await gifts();
+      const rows = group(rq.filter((x) => !['refused', 'cancelled', 'draft'].includes(x.state)), (x) => nm(x.purpose_id) || 'No purpose', () => ({ n: 0, cost: 0, dep: new Set() }), (g, x) => { g.n++; g.cost += n0(x.amount_issued) || n0(x.amount_estimated); g.dep.add(nm(x.department_id)); }).map((g) => ({ name: g.name, n: g.n, cost: g.cost, dep: [...g.dep].join(', ') })).sort((a, b) => b.cost - a.cost);
+      return { columns: [str('name', 'Purpose'), money('cost', 'Cost', { bar: true }), int('n', 'Requests'), str('dep', 'Budgets')], rows, empty: 'No gift requests in these dates.' };
+    }),
+    section('gf-list', 'Gift and sample requests', 'table', async () => {
+      const rq = await gifts(), S = { draft: 'Draft', submitted: 'Waiting for the department', reserve: 'Waiting for the reserve', approved: 'Approved, to issue', done: 'Issued', refused: 'Refused', cancelled: 'Cancelled' };
+      return { columns: [str('name', 'Request'), str('date', 'Date'), str('who', 'Requested by'), str('dep', 'Budget'), str('purpose', 'Purpose'), str('to', 'For'), str('state', 'Status'), money('cost', 'Cost', { bar: true })], rows: rq.map((x) => ({ name: x.name + (x.source === 'shopify' ? ' · Shopify ' + (x.shopify_order_name || '') : ''), date: x.date, who: nm(x.user_id), dep: nm(x.department_id), purpose: nm(x.purpose_id), to: nm(x.partner_id) || x.recipient || nm(x.bag_user_id), state: S[x.state] || x.state, cost: n0(x.amount_issued) || n0(x.amount_estimated) })).sort((a, b) => (a.date < b.date ? 1 : -1)), initial: 15, empty: 'No gift requests in these dates.' };
+    }),
+    section('gf-mm', 'Marketing material requests on the budgets', 'table', async () => {
+      const po = await safe(sr(cfg, 'purchase.order', [['bless_budget_department_id', '!=', false], ['date_order', '>=', from], ['date_order', '<=', to]], ['name', 'partner_id', 'bless_budget_department_id', 'bless_request_state', 'state', 'amount_untaxed', 'bless_topup_amount', 'date_order'], { app: 'Purchase', limit: 1000 }));
+      const RS = { draft: 'Being prepared', reserve: 'Waiting for the reserve', purchasing: 'With purchasing' };
+      return { columns: [str('name', 'Request'), str('date', 'Date'), str('dep', 'Budget'), str('vendor', 'Supplier'), str('state', 'Status'), money('amount', 'Amount (before VAT)', { bar: true }), money('topup', 'From the reserve')], rows: po.map((x) => ({ name: x.name, date: cairo(x.date_order), dep: nm(x.bless_budget_department_id), vendor: nm(x.partner_id), state: x.state === 'purchase' || x.state === 'done' ? 'Confirmed' : RS[x.bless_request_state] || x.state, amount: x.amount_untaxed, topup: x.bless_topup_amount || null })), empty: 'No marketing material requests in these dates.' };
+    }),
+  ];
+
+  /* ---------------- Production plan & stock count ---------------- */
+  if (tab === 'make') return [
+    section('mk-kpi', 'Production plan', 'kpi', async () => {
+      const l = await planLines(), live = l.filter((x) => !x.cancelled);
+      const rec = live.filter((x) => x.state === 'received' && x.yield_pct);
+      return { tiles: [
+        tile('Units planned', live.reduce((a, x) => a + n0(x.qty), 0), 'int', { sub: `${live.length} batches · ${new Set(live.map((x) => nid(x.product_id))).size} products` }),
+        tile('Received', live.reduce((a, x) => a + n0(x.qty_received), 0), 'int', { sub: `${live.filter((x) => x.state === 'received').length} batches received in full` }),
+        tile('Average yield', rec.length ? rec.reduce((a, x) => a + x.yield_pct, 0) / rec.length : null, 'pct', { sub: 'units received ÷ units ordered' }),
+        tile('Manufacturing fees', live.reduce((a, x) => a + n0(x.amount), 0), 'money', { sub: 'at the manufacturers\' fee per unit' }),
+        tile('Late to order', live.filter((x) => x.state === 'planned' && x.date_due && x.date_due < todayC()).length, 'int', { goodDown: true, sub: 'planned batches past their order date' }),
+      ] };
+    }),
+    section('mk-plan', 'Batches', 'table', async () => {
+      const l = await planLines(), S = { planned: 'Planned', ordered: 'Ordered', receiving: 'Receiving', received: 'Received', cancel: 'Cancelled' };
+      return { columns: [str('name', 'Product'), str('maker', 'Manufacturer'), str('month', 'Plan month'), int('qty', 'Units', { bar: true }), int('got', 'Received'), pct('yield', 'Yield'), str('due', 'Order date'), str('exp', 'Expected'), str('state', 'Status'), money('cost', 'Est. cost per unit')], rows: l.map((x) => ({ name: nm(x.product_id), maker: nm(x.partner_id), month: String(x.month || '').slice(0, 7), qty: x.qty, got: x.qty_received, yield: x.yield_pct || null, due: x.date_due, exp: x.date_expected || '', state: x.cancelled ? 'Cancelled' : S[x.state] || x.state, cost: x.unit_cost || null })).sort((a, b) => (a.due < b.due ? -1 : 1)), empty: 'No production batches planned.' };
+    }),
+    section('mk-count', 'Last full stocktake: biggest differences', 'table', async () => {
+      const st = (await safe(sr(cfg, 'bless.stocktake', [], ['name', 'title', 'state', 'warehouse_id', 'start_at', 'done_at', 'line_count', 'counted_count'], { limit: 1, order: 'id desc' })))[0];
+      if (!st) return { columns: [], rows: [], empty: 'No stocktake yet.' };
+      const l = await safe(sr(cfg, 'bless.stocktake.line', [['stocktake_id', '=', st.id], ['diff_qty', '!=', 0]], ['product_id', 'location_id', 'lot_id', 'system_qty', 'counted_qty', 'diff_qty', 'applied_cost', 'damaged_qty', 'result'], { limit: 3000 }));
+      const S = { draft: 'Draft', counting: 'Counting', review: 'Counting ended', done: 'Applied', cancel: 'Cancelled' };
+      const rows = l.map((x) => ({ name: nm(x.product_id) + (x.lot_id ? ' · lot ' + nm(x.lot_id) : ''), place: nm(x.location_id), sys: x.system_qty, counted: x.counted_qty, diff: x.diff_qty, value: x.applied_cost ? x.diff_qty * x.applied_cost : null, damaged: x.damaged_qty || null })).sort((a, b) => Math.abs(b.value || b.diff) - Math.abs(a.value || a.diff));
+      return { columns: [str('name', 'Item'), str('place', 'Place'), int('sys', 'System'), int('counted', 'Counted'), int('diff', 'Difference', { bar: true }), money('value', 'Value of the difference'), int('damaged', 'Of which damaged')], rows, initial: 20, empty: 'The count matched the system everywhere.', summary: [{ l: 'Stocktake', v: `${st.title || st.name} · ${S[st.state] || st.state}` }, { l: 'Items counted', v: `${st.counted_count} of ${st.line_count}` }] };
+    }, 'Value = difference × the item\'s cost when the count was applied.'),
+    section('mk-diff', 'Warehouse differences under review', 'table', async () => {
+      const p = await safe(sr(cfg, 'stock.picking', [['bless_diff_kind', '!=', false], ['date', '>=', from]], ['name', 'bless_diff_kind', 'bless_count_note', 'state', 'date', 'origin'], { limit: 1000 }));
+      const K = { pack: 'Short at packing', car: 'Short in a car return', factory_short: 'Short in a factory shipment', factory_over: 'Extra in a factory shipment', found: 'Found after review', return: 'Short in a customer return' };
+      return { columns: [str('name', 'Transfer'), str('date', 'Date'), str('kind', 'Difference'), str('note', 'What was found'), str('state', 'Status')], rows: p.map((x) => ({ name: x.name + (x.origin ? ' · ' + x.origin : ''), date: cairo(x.date), kind: K[x.bless_diff_kind] || x.bless_diff_kind, note: String(x.bless_count_note || '').slice(0, 120), state: x.state === 'done' ? 'Booked' : 'Open' })), initial: 15, empty: 'No differences in these dates.' };
+    }),
+  ];
+
+  /* ---------------- E-invoicing (ETA) ---------------- */
+  if (tab === 'eta') return [
+    section('et-kpi', 'E-invoicing with the tax authority (ETA)', 'kpi', async () => {
+      const m = await etaMonth(), docs = await safe(sr(cfg, 'bless.eta.document', [['state', 'in', ['blocked', 'to_sign', 'signing', 'to_send', 'sent', 'invalid', 'refused']]], ['state'], { limit: 5000 }));
+      const bad = docs.filter((x) => ['blocked', 'invalid', 'refused'].includes(x.state)).length;
+      return { tiles: [
+        tile('Sales at ETA', m ? m.eta_sales_untaxed : null, 'money', { sub: m ? `${m.name} · Odoo ${Math.round(n0(m.odoo_sales_untaxed)).toLocaleString('en-US')} EGP` : 'no monthly statement' }),
+        tile('Sales: Odoo − ETA', m ? m.diff_sales_untaxed : null, 'money', { goodDown: true, sub: m ? `${Math.round(n0(m.odoo_sales_unreported)).toLocaleString('en-US')} EGP of invoices not reported` : '' }),
+        tile('VAT due at ETA', m ? m.eta_vat_payable : null, 'money', { sub: m ? `credit carried forward ${Math.round(n0(m.eta_credit_carried)).toLocaleString('en-US')} EGP` : '' }),
+        tile('Documents on their way', docs.length - bad, 'int', { sub: 'being built, signed, sent or checked by ETA' }),
+        tile('Documents needing attention', bad, 'int', { goodDown: true, sub: 'missing data, invalid or refused' }),
+      ] };
+    }),
+    section('et-months', 'Month by month: Odoo against ETA', 'table', async () => {
+      const ms = await safe(sr(cfg, 'bless.eta.month', [], ['name', 'date_from', 'odoo_sales_untaxed', 'eta_sales_untaxed', 'diff_sales_untaxed', 'odoo_vat_due', 'eta_vat_due', 'eta_vat_payable', 'eta_credit_carried', 'eta_purchase_untaxed', 'diff_purchase_untaxed'], { limit: 24, order: 'date_from desc' }));
+      return { columns: [str('name', 'Month'), money('odoo', 'Sales in Odoo'), money('eta', 'Sales at ETA', { bar: true }), money('diff', 'Odoo − ETA'), money('purch', 'Purchases at ETA'), money('vat', 'VAT due at ETA'), money('credit', 'Credit carried')], rows: ms.map((x) => ({ name: x.name || String(x.date_from).slice(0, 7), odoo: x.odoo_sales_untaxed, eta: x.eta_sales_untaxed, diff: x.diff_sales_untaxed, purch: x.eta_purchase_untaxed, vat: x.eta_vat_payable, credit: x.eta_credit_carried })), initial: 12, empty: 'No monthly ETA statements.' };
+    }, 'Before VAT. VAT due = output VAT less input VAT less credits, less the credit brought forward.'),
+    section('et-diff', 'Invoices that differ from ETA', 'table', async () => {
+      const c = await safe(sr(cfg, 'bless.eta.check', [['diff', '!=', 'ok'], ['invoice_date', '>=', s], ['invoice_date', '<=', e]], ['move_id', 'partner_id', 'invoice_date', 'diff', 'odoo_total', 'diff_total'], { limit: 3000 }));
+      const D = { odoo_cancelled: 'Cancelled in Odoo, valid at ETA', eta_cancelled: 'Not valid at ETA', not_found: 'Not found at ETA', refused: 'Never accepted by ETA', not_sent: 'Not at ETA', duplicate: 'Twice at ETA', amount: 'Amounts differ', receiver: 'Customer differs', type: 'Invoice / credit note differs', period: 'Another month at ETA', withholding: 'Only withholding tax differs', unlinked: 'At ETA, not linked' };
+      const rows = group(c, (x) => D[x.diff] || x.diff, () => ({ n: 0, value: 0 }), (g, x) => { g.n++; g.value += Math.abs(n0(x.odoo_total)); }).sort((a, b) => b.value - a.value);
+      return { columns: [str('name', 'Difference'), int('n', 'Invoices', { bar: true }), money('value', 'Their total in Odoo')], rows, empty: 'Every invoice in these dates matches ETA.' };
+    }, 'Compared every night by BLESS\'s Odoo. Fix them on the ETA desk in Odoo.'),
+    section('et-stuck', 'Documents needing attention', 'table', async () => {
+      const d = await safe(sr(cfg, 'bless.eta.document', [['state', 'in', ['blocked', 'invalid', 'refused']]], ['name', 'move_id', 'channel', 'state', 'problems', 'last_error', 'amount_total', 'date_issued'], { limit: 500, order: 'date_issued desc' }));
+      const S = { blocked: 'Needs data', invalid: 'Invalid at ETA', refused: 'Refused at submission' };
+      return { columns: [str('name', 'Document'), str('date', 'Issued'), str('kind', 'Type'), str('state', 'State'), str('why', 'What is wrong'), money('amount', 'Total')], rows: d.map((x) => ({ name: x.name, date: cairo(x.date_issued), kind: x.channel === 'receipt' ? 'E-receipt' : 'E-invoice', state: S[x.state] || x.state, why: String(x.problems || x.last_error || '').split('\n')[0].slice(0, 120), amount: x.amount_total })), initial: 15, empty: 'No document is stuck.' };
+    }),
   ];
   return [];
+
+  async function gifts() { return once('gift', () => safe(sr(cfg, 'bless.gift.request', [['date', '>=', s], ['date', '<=', e]], ['name', 'date', 'state', 'user_id', 'department_id', 'purpose_id', 'partner_id', 'recipient', 'bag_user_id', 'amount_estimated', 'amount_issued', 'source', 'shopify_order_name'], { limit: 3000 }))); }
+  async function planLines() { return once('plan', () => safe(sr(cfg, 'bless.production.plan.line', [], ['product_id', 'partner_id', 'month', 'batches', 'batch_qty', 'qty', 'date_due', 'date_expected', 'price_unit', 'amount', 'state', 'qty_received', 'yield_pct', 'cancelled', 'unit_cost'], { limit: 2000 }))); }
+  async function etaMonth() { return once('etam', async () => (await safe(sr(cfg, 'bless.eta.month', [['date_from', '<=', e]], ['name', 'date_from', 'eta_sales_untaxed', 'odoo_sales_untaxed', 'diff_sales_untaxed', 'odoo_sales_unreported', 'eta_vat_payable', 'eta_credit_carried'], { limit: 1, order: 'date_from desc' })))[0] || null); }
 
   async function customers() { return once('cu', () => safe(sr(cfg, 'res.partner', [['bless_zone_id', '!=', false]], ['display_name', 'bless_zone_id', 'bless_class', 'bless_outlet_type', 'bless_discount_category', 'bless_pinned', 'bless_pin_confirmed', 'bless_last_visit', 'bless_next_visit', 'bless_credit_ok', 'bless_channel_id'], { limit: 10000 }))); }
   async function runs() { return once('run', () => safe(sr(cfg, 'bless.run', [['date', '>=', s], ['date', '<=', e]], ['name', 'date', 'car_id', 'driver_id', 'driver_name', 'state', 'stop_count', 'delivered_count', 'failed_count', 'amount_invoiced', 'cash_expected', 'other_collected', 'credit_amount', 'cash_received', 'settle_diff'], { limit: 2000 }))); }
@@ -356,4 +509,4 @@ export function blessSections(tab, cfg, ctx, { section, tile }) {
   async function accounts() { return once('acc', () => safe(call(cfg, 'bless.app.account', 'search_read', [[['active', '=', true]]], { fields: ['user_id', 'name', 'role', 'last_login', 'failed_count', 'locked_until', 'session_count'], limit: 500, context: { active_test: false } }))); }
 }
 
-export const BLESS_TABS = ['org', 'visits', 'customers', 'delivery', 'deals', 'quality', 'online', 'app'];
+export const BLESS_TABS = ['org', 'visits', 'customers', 'delivery', 'deals', 'quality', 'online', 'app', 'gifts', 'make', 'eta'];
