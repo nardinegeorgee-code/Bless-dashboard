@@ -2558,3 +2558,7 @@ body{margin:0}
 .rd-t td{padding:8px 10px;border-top:1px solid var(--line);white-space:nowrap}.rd-t td:first-child{white-space:normal;min-width:180px}
 .rd-t .num{text-align:right;font-variant-numeric:tabular-nums}.rd-late{color:#D64545;font-weight:700}.rd-out{color:var(--muted);font-style:italic}
 @media (max-width:760px){.rd-top{grid-template-columns:auto 1fr;}.rd-sales{grid-column:1/-1;justify-items:start}.rd-car{display:none}}
+.synced{font-size:.74rem;font-weight:600;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.55);color:inherit;white-space:nowrap}
+.syncbtn .nl{display:grid;line-height:1.15}.syncbtn .nl small{font-size:.66rem;opacity:.7;font-weight:500}
+.syncbtn.busy .ni{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.hero-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}

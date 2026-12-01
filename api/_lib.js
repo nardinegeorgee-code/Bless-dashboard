@@ -100,6 +100,9 @@ export function ensureSchema() {
       await q`CREATE INDEX IF NOT EXISTS activity_t ON activity (started_at)`;
       await q`CREATE INDEX IF NOT EXISTS activity_u ON activity (user_id, started_at)`;
       await q`CREATE TABLE IF NOT EXISTS api_cache (key TEXT PRIMARY KEY, fetched_at BIGINT NOT NULL, payload JSONB NOT NULL)`;
+      await q`ALTER TABLE api_cache ADD COLUMN IF NOT EXISTS path TEXT`;
+      await q`ALTER TABLE api_cache ADD COLUMN IF NOT EXISTS viewed_at BIGINT`;
+      await q`CREATE TABLE IF NOT EXISTS sync_log (id BIGSERIAL PRIMARY KEY, at BIGINT NOT NULL, kind TEXT, pages INTEGER, failed INTEGER, secs INTEGER, note TEXT)`;
       await q`CREATE TABLE IF NOT EXISTS eval_settings (key TEXT PRIMARY KEY, value JSONB NOT NULL)`;
     })();
     ready.catch(() => { ready = null; });
@@ -189,6 +192,8 @@ function readCookie(req, name) {
 /** Returns the signed-in user row, or null. Re-checks the database on every request so
  *  role changes, removals and password changes take effect immediately. */
 export async function getUser(req) {
+  // The daily sync asks the Hub's own pages for fresh numbers; it carries the CRON_SECRET instead of a sign-in.
+  if (process.env.CRON_SECRET && req.headers && req.headers['x-hub-sync'] === process.env.CRON_SECRET) return { id: 'sync', username: 'Daily sync', role: 'super_admin', reports: [], active: true };
   const token = readCookie(req, COOKIE);
   if (!token) return null;
   let payload;
@@ -272,23 +277,35 @@ export function allow(req, methods) {
 /* ---------- short-lived response cache for the Overview's headline requests (?only=...) ---------- */
 // Saved copies belong to one deploy: a new version of the Hub (new sections, new figures) never shows an old copy.
 const BUILD = String(process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || 'dev').slice(0, 12);
-const cacheKey = (ns, req) => ns + '@' + BUILD + ':' + Object.entries(req.query || {}).filter(([k]) => k !== 'refresh' && k !== 'stale').sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => k + '=' + v).join('&');
-/** Sends a stored answer when there is a fresh one. Returns true when it did. */
-export async function serveCached(req, res, ns, ttlMs) {
-  if (req.method !== 'GET' || !req.query.only || req.query.refresh === '1') return false;
-  const rows = await db()`SELECT fetched_at, payload FROM api_cache WHERE key = ${cacheKey(ns, req)}`;
-  // ?stale=1 means "give me whatever you saved, however old, right now" (the page then refreshes it in the background)
-  const limit = req.query.stale === '1' ? Infinity : ttlMs;
-  if (rows[0] && Date.now() - Number(rows[0].fetched_at) < limit) { res.setHeader('X-Cache', 'hit'); res.json({ ...rows[0].payload, _cachedAt: Number(rows[0].fetched_at) }); return true; }
-  return false;
+const cacheKey = (ns, req) => ns + '@' + BUILD + ':' + Object.entries(req.query || {}).filter(([k]) => !['refresh', 'stale', '_', 't'].includes(k)).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => k + '=' + v).join('&');
+/* Synced copies (2026-12-01, the user: "keep that data synced from Odoo, Meta Ads and Shopify, not live").
+   Every Odoo, Meta and Shopify answer is saved; a page always gets the saved copy, however old, until the daily sync
+   (18:00 Cairo) or someone's "Sync now" makes a new one (?refresh=1). A view nobody opened before is read once and saved. */
+const SKIP = new Set(['refresh', 'stale', '_', 't']);
+const pathOf = (req) => Object.entries(req.query || {}).filter(([k]) => !SKIP.has(k)).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
+export async function serveCached(req, res, ns) {
+  if (req.method !== 'GET' || req.query.refresh === '1') return false;
+  await ensureSchema();
+  const key = cacheKey(ns, req), rows = await db()`SELECT fetched_at, payload FROM api_cache WHERE key = ${key}`;
+  if (!rows[0]) return false;
+  db()`UPDATE api_cache SET viewed_at = ${Date.now()} WHERE key = ${key}`.catch(() => {});
+  res.setHeader('X-Cache', 'synced');
+  res.json({ ...rows[0].payload, _cachedAt: Number(rows[0].fetched_at), _syncedAt: Number(rows[0].fetched_at) });
+  return true;
 }
-/** Sends the answer, and keeps a copy for the next person when it was a headline request. */
+/** Sends the answer and saves it as the synced copy of this view. */
 export async function sendCached(req, res, ns, body) {
-  if (req.method === 'GET' && req.query.only && body && !body.error && body.configured !== false) {
+  const now = Date.now();
+  if (req.method === 'GET' && body && !body.error && body.configured !== false) {
     try {
-      await db()`INSERT INTO api_cache (key, fetched_at, payload) VALUES (${cacheKey(ns, req)}, ${Date.now()}, ${JSON.stringify(body)}::jsonb)
-        ON CONFLICT (key) DO UPDATE SET fetched_at = EXCLUDED.fetched_at, payload = EXCLUDED.payload`;
-    } catch (e) { /* the cache is a bonus; never fail the request over it */ }
+      await ensureSchema();
+      const viewed = req.headers && req.headers['x-hub-sync'] ? null : now;
+      await db()`INSERT INTO api_cache (key, fetched_at, payload, path, viewed_at) VALUES (${cacheKey(ns, req)}, ${now}, ${JSON.stringify(body)}::jsonb, ${ns + '|' + pathOf(req)}, ${viewed})
+        ON CONFLICT (key) DO UPDATE SET fetched_at = EXCLUDED.fetched_at, payload = EXCLUDED.payload, path = EXCLUDED.path, viewed_at = COALESCE(EXCLUDED.viewed_at, api_cache.viewed_at)`;
+    } catch (e) { /* the copy is a bonus; never fail the request over it */ }
   }
-  res.json(body);
+  res.json({ ...body, _syncedAt: now });
 }
+export const SYNC_BUILD = () => BUILD;
+/** After a change made in the Hub (targets, names, Meta budgets), drop the copies it affects so the next visit reads fresh. */
+export async function dropCopies(ns, like = '%') { try { await db()`DELETE FROM api_cache WHERE path LIKE ${ns + '|' + like}`; } catch (e) { /* nothing saved yet */ } }

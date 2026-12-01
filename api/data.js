@@ -2,6 +2,7 @@ import { gameApi } from './_game.js';
 import { quotesApi, quoteCounts } from './_quotes.js';
 import { stockApi, stockLive } from './_stock.js';
 import { trackApi } from './_track.js';
+import { lastSync } from './_sync.js';
 import { route, allow, db, getUser, mapUser, mapInstruction, mapSubmission, mapComment, mapRevision } from './_lib.js';
 
 // One read endpoint. The server decides what each person may see:
@@ -49,5 +50,6 @@ export default route(async (req, res) => {
   }
   const qtc = await quoteCounts(me);
   qtc.stockLive = await stockLive();
-  res.json({ me: mapUser(me), users, instructions, submissions, speeds, comments, revisions, reads, qtc });
+  const sync = await lastSync();
+  res.json({ me: mapUser(me), users, instructions, submissions, speeds, comments, revisions, reads, qtc, sync });
 });
