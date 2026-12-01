@@ -270,7 +270,9 @@ export function allow(req, methods) {
 }
 
 /* ---------- short-lived response cache for the Overview's headline requests (?only=...) ---------- */
-const cacheKey = (ns, req) => ns + ':' + Object.entries(req.query || {}).filter(([k]) => k !== 'refresh' && k !== 'stale').sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => k + '=' + v).join('&');
+// Saved copies belong to one deploy: a new version of the Hub (new sections, new figures) never shows an old copy.
+const BUILD = String(process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || 'dev').slice(0, 12);
+const cacheKey = (ns, req) => ns + '@' + BUILD + ':' + Object.entries(req.query || {}).filter(([k]) => k !== 'refresh' && k !== 'stale').sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => k + '=' + v).join('&');
 /** Sends a stored answer when there is a fresh one. Returns true when it did. */
 export async function serveCached(req, res, ns, ttlMs) {
   if (req.method !== 'GET' || !req.query.only || req.query.refresh === '1') return false;
