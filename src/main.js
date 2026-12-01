@@ -2151,7 +2151,7 @@ function anSection(sec){
   if(sec.error)return `<section class="panel an" style="border-color:var(--warn)">${head}<p class="body-text"><b style="color:var(--warn)">This part could not be loaded.</b> ${esc(sec.error)}</p></section>`;
   let body='';
   try{
-    body=sec.kind==='actions'?anActions(sec):sec.kind==='bridge'?anBridge(sec):sec.kind==='ratios'?anRatios(sec):sec.kind==='kpi'?anKpi(sec):sec.kind==='funnel'?anFunnel(sec):sec.kind==='trend'?trendMonthChart(sec)+anTrend(sec):sec.kind==='table'?(sec.id==='months'?monthsChart(sec):'')+anTable(sec):sec.kind==='reps'?anReps(sec):sec.kind==='cohort'?anCohort(sec):sec.kind==='audit'?anAudit(sec):sec.kind==='together'?tgHtml(sec):sec.kind==='campaigns'?metaCampaigns(sec):sec.kind==='manual'?anManual(sec):sec.kind==='sheet'?anSheet(sec):sec.kind==='text'?`<ul class="gaps">${sec.items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>`:'';
+    body=sec.kind==='repdist'?anRepDist(sec):sec.kind==='actions'?anActions(sec):sec.kind==='bridge'?anBridge(sec):sec.kind==='ratios'?anRatios(sec):sec.kind==='kpi'?anKpi(sec):sec.kind==='funnel'?anFunnel(sec):sec.kind==='trend'?trendMonthChart(sec)+anTrend(sec):sec.kind==='table'?(sec.id==='months'?monthsChart(sec):'')+anTable(sec):sec.kind==='reps'?anReps(sec):sec.kind==='cohort'?anCohort(sec):sec.kind==='audit'?anAudit(sec):sec.kind==='together'?tgHtml(sec):sec.kind==='campaigns'?metaCampaigns(sec):sec.kind==='manual'?anManual(sec):sec.kind==='sheet'?anSheet(sec):sec.kind==='text'?`<ul class="gaps">${sec.items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>`:'';
   }catch(e){body=`<p class="muted">Could not show this part (${esc(e.message)}).</p>`}
   return `<section class="panel an${sec.kind==='text'?' soft':''}">${head}${body}</section>`;
 }
@@ -3113,6 +3113,8 @@ document.addEventListener('click',async e=>{
   else if(a==='mp-back'){S.mp.sel='';S.mp.day=null;mpRender();mpDraw()}
   else if(a==='mp-stop'){const st=S.mp.day&&S.mp.day.stops[+b.dataset.i];if(st&&S.mp.map)S.mp.map.setView([st.lat,st.lng],16)}
   else if(a==='lv-open'){const k=b.dataset.rep;S.lv.open.has(k)?S.lv.open.delete(k):S.lv.open.add(k);renderOdoo()}
+  else if(a==='rd-open'){const k=b.dataset.rep;S.rd.open.has(k)?S.rd.open.delete(k):S.rd.open.add(k);renderOdoo()}
+  else if(a==='rd-f'){S.rd.f[b.dataset.rep]=b.dataset.f;renderOdoo()}
   else if(a==='pl-growth'){S.pl.g=+b.dataset.g;renderOdoo()}
   else if(a==='pl-open'){const k=b.dataset.rep;S.pl.open.has(k)?S.pl.open.delete(k):S.pl.open.add(k);renderOdoo()}
   else if(a==='pl-acts'){const k=b.dataset.rep;S.pl.acts.has(k)?S.pl.acts.delete(k):S.pl.acts.add(k);renderOdoo()}
@@ -4408,3 +4410,20 @@ function plSend(rep){
   S.sendDraft={title:`Your plan for ${plMon(sec.curM)}: ${lvS(t)}`.slice(0,120),body:`Hi ${rep.split(' ')[0]},\n\nYour target this month is ${lvS(t)} (before VAT). You have sold ${lvS(p.soFar)} so far, so ${lvS(Math.max(0,t-p.soFar))} is left with ${sec.wdLeft} working days to go.\n\nWhere to find it:\n${lines}\n\nPlease reply with what you will do this week.`,priority:'high',days:3};go('send');
 }
 document.addEventListener('change',e=>{const y=e.target.closest&&e.target.closest('[data-ply]');if(!y)return;const sec=plSec(),rep=y.dataset.ply,p=sec&&sec.people.find(x=>x.name===rep);if(!p||y.value==='')return;const tot=+y.value,sug=sec.months.map(m=>plSug(sec,p,m)),sum=sug.reduce((a,v)=>a+v,0)||12;sec.months.forEach((m,i)=>{const v=plR(tot*(sum===12?1/12:sug[i]/sum));p.plan[m]=v;const inp=document.querySelector(`[data-pl="${CSS.escape(rep)}"][data-m="${m}"]`);if(inp)inp.value=v});if(!S.pl.open.has(rep)){S.pl.open.add(rep);renderOdoo()}toast('Spread over the months. Press Save to keep it.')});
+
+/* ---------- Distributors of each salesperson (Sales › Salespeople) ---------- */
+S.rd={open:new Set(),f:{}};
+const RD_ST={active:['Active','#1F9D74'],quiet:['Gone quiet','#D9962B'],lost:['Lost','#D64545'],never:['Never ordered','#8A8F98']};
+function anRepDist(sec){
+  const rows=sec.rows||[];if(!rows.length)return `<p class="muted">${esc(sec.empty||'Nothing to show.')}</p>`;
+  const max=Math.max(1,...rows.map(r=>r.sales||0));
+  return `<div class="rd">${rows.map(r=>{
+    const open=S.rd.open.has(r.name),b=r.breakdown||{},f=S.rd.f[r.name]||'all',cols=(b.columns||[]).filter(c=>c.key!=='name'&&c.key!=='status');
+    const list=(b.rows||[]).filter(x=>f==='all'||x.st===f),stack=['active','quiet','lost','never'].map(k=>r[k]?`<i style="flex:${r[k]};background:${RD_ST[k][1]}" title="${esc(RD_ST[k][0])}: ${r[k]}"></i>`:'').join('');
+    return `<div class="rd-rep${open?' open':''}"><button class="rd-top" data-act="rd-open" data-rep="${esc(r.name)}" aria-expanded="${open}">
+      <span class="lv-av" style="--h:${lvHue(r.name)}">${esc(lvIni(r.name))}</span>
+      <span class="rd-nm"><b>${esc(r.name)}</b><small>${r.total} distributors · ${r.buyers} ordered in these dates${r.overdue?` · <span style="color:#D64545">${r.overdue} visits overdue</span>`:''}</small><span class="rd-stack">${stack}</span></span>
+      <span class="rd-sales"><b>${esc(fv(r.sales,'money'))}</b><i style="width:${Math.max(3,r.sales/max*100)}%"></i></span><span class="rd-car">${open?'▴':'▾'}</span></button>
+      ${open?`<div class="rd-body"><div class="rd-filt">${[['all','All',r.total],['active','Active',r.active],['quiet','Gone quiet',r.quiet],['lost','Lost',r.lost],['never','Never ordered',r.never]].map(([k,l,n])=>`<button class="rd-chip${f===k?' on':''}" data-act="rd-f" data-rep="${esc(r.name)}" data-f="${k}" style="--c:${k==='all'?'var(--accent)':RD_ST[k][1]}">${l} <b>${n}</b></button>`).join('')}</div>
+      <div class="rd-tw"><table class="rd-t"><thead><tr><th>Distributor</th><th>Status</th>${cols.map(c=>`<th class="${['money','int'].includes(c.fmt)?'num':''}">${esc(c.label)}</th>`).join('')}</tr></thead><tbody>${list.map(x=>{const s=RD_ST[x.st]||RD_ST.never;return `<tr><td><b>${esc(x.name)}</b></td><td><span class="lv-pill" style="--c:${s[1]}">${s[0]}</span></td>${cols.map(c=>{const v=x[c.key];const t=v===null||v===undefined||v===''?'–':c.fmt==='money'?(v?fv(v,'money'):'–'):c.fmt==='int'?(v||'–'):String(v);return `<td class="${['money','int'].includes(c.fmt)?'num':''}${c.key==='visit'&&x.overdue?' rd-late':''}${c.key==='zone'&&v==='Outside their zones'?' rd-out':''}">${esc(String(t))}</td>`}).join('')}</tr>`}).join('')||`<tr><td colspan="${cols.length+2}" class="muted">None.</td></tr>`}</tbody></table></div>${b.more?`<p class="muted" style="font-size:.78rem">${b.more} more not shown.</p>`:''}</div>`:''}</div>`}).join('')}</div>`;
+}

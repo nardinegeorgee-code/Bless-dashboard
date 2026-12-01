@@ -4,6 +4,7 @@ import { loadNotes, saveNote, renameRepNotes } from './_notes.js';
 import { forecastSections, monthBuyers } from './_forecast.js';
 import { liveSections } from './_live.js';
 import { planSections, savePlan } from './_plan.js';
+import { portfolioSection } from './_portfolio.js';
 import { blessSections, BLESS_TABS } from './_blessfield.js';
 import { odooConfig, odooVersion, call, sr, nm, nid, fieldsOf, needModel } from './_odoo.js';
 import { parsePeriod, monthPeriod, dayList } from './_period.js';
@@ -561,6 +562,7 @@ function build(tab, cfg, ctx) {
         let staleReps = []; try { const nt = await loadNotes(); const set = new Set(targets.keys()); for (const k of Object.keys(nt)) { const r = k.split('|')[1]; if (r) set.add(r); } staleReps = [...set].filter((n) => !currentNames.includes(n)).sort(); } catch (err) { /* no database */ }
         return { people, currentNames: currentNames.slice().sort(), staleReps, empty: 'No confirmed orders in the last 12 months.', source: used.length ? 'Salesperson read from: ' + used.join(', ') + '.' : 'No salesperson is filled in on the orders of the last 12 months.' };
       }, 'Salesperson is the one on the sales order (and on the invoice). Amounts are before tax. City is taken from the delivery address on the order (the customer address when there is none), and the distributor is the customer on the order. The lists follow the dates you picked; the month chart always shows the last 12 months.'),
+      section('portfolio', 'Distributors of each salesperson', 'repdist', () => portfolioSection(cfg, ctx), 'Click a salesperson to see every distributor: in their zones (from Odoo\'s Field Sales) and anyone they sold to in the last 12 months. Active = ordered in the last 45 days, gone quiet = 46 to 90 days, lost = longer. Online orders are left out.'),
   ];
 
 
