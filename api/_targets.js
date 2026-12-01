@@ -21,3 +21,14 @@ export async function saveTarget(rep, monthly) {
 export function monthsIn(a, b) {
   return (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7)) + 1;
 }
+
+/** A salesperson changed name in Odoo: move their target to the new name. If the new name already has a target, that one stays. */
+export async function renameRepTarget(from, to) {
+  await ensureTargets();
+  const q = db(), old = (await q`SELECT monthly FROM rep_targets WHERE rep = ${from}`)[0];
+  if (!old) return 'none';
+  const has = (await q`SELECT 1 FROM rep_targets WHERE rep = ${to}`)[0];
+  if (has) { await q`DELETE FROM rep_targets WHERE rep = ${from}`; return 'kept-new'; }
+  await q`UPDATE rep_targets SET rep = ${to}, updated_at = ${Date.now()} WHERE rep = ${from}`;
+  return 'moved';
+}
