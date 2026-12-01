@@ -132,6 +132,14 @@ export async function trackApi(req, res) {
     await q`INSERT INTO track_links (user_id, odoo_name) VALUES (${id}, ${name}) ON CONFLICT (user_id) DO UPDATE SET odoo_name = EXCLUDED.odoo_name`;
     return res.json({ ok: true });
   }
+  if (req.method === 'POST' && what === 'track-user') {
+    if (u.role !== 'super_admin') throw new HttpError(403, 'Only the Super Admin can do that.');
+    const id = String(req.body?.userId || ''), x = (await q`SELECT id, reports FROM users WHERE id = ${id}`)[0];
+    if (!x) throw new HttpError(404, 'No such user.');
+    const r = new Set(Array.isArray(x.reports) ? x.reports : []); if (req.body?.on) r.add('track'); else r.delete('track');
+    await q`UPDATE users SET reports = ${JSON.stringify([...r])}::jsonb WHERE id = ${id}`;
+    return res.json({ ok: true });
+  }
   if (what === 'me') return res.json({ tracked: tracked(u), hours: TRACK_HOURS });
   if (!canSee(u)) throw new HttpError(403, 'The live map is for the Super Admin and the CEO.');
 
@@ -152,7 +160,10 @@ export async function trackApi(req, res) {
       const open = d.stops.length && d.last && d.stops[d.stops.length - 1].to === d.last.at ? d.stops[d.stops.length - 1] : null;
       return { id: x.id, name: x.username, avatar: x.avatar, odooName: L.odoo_name || '', consent: !!L.consent_at, status, last, km: d.km, stops: d.stops.length, startedAt: d.first, here: open ? open.mins : null };
     });
-    return res.json({ people, today, hours: TRACK_HOURS, asOf: now, odooNames: u.role === 'super_admin' ? await odooNames() : [] });
+    const names = await odooNames(), linked = new Set(people.map((p) => p.odooName).filter(Boolean)), hubNames = new Set(people.map((p) => p.name.toLowerCase()));
+    const missing = names.filter((n) => !linked.has(n) && !hubNames.has(n.toLowerCase()) && !/shared login|desk|no salesperson/i.test(n));
+    const others = (await q`SELECT id, username, role FROM users`).filter((x) => !tracked(x) && !['super_admin', 'ceo'].includes(x.role)).map((x) => ({ id: x.id, name: x.username, role: x.role }));
+    return res.json({ people, today, hours: TRACK_HOURS, asOf: now, odooNames: u.role === 'super_admin' ? names : [], missing, others: u.role === 'super_admin' ? others : [] });
   }
 
   if (what === 'day') {
