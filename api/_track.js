@@ -88,7 +88,7 @@ async function odooNames() {
   const cfg = odooConfig(); if (cfg.missing.length) return [];
   try {
     let meta = {}; try { meta = await call(cfg, 'sale.order', 'fields_get', [], { attributes: ['string', 'type'] }); } catch (e) { /* user_id */ }
-    const f = ['user_id', ...Object.entries(meta).filter(([k, x]) => k !== 'user_id' && ['many2one', 'char'].includes(x.type) && /sales\s*-?\s*(person|rep|man|agent)/i.test(String(x.string)) && !/approv|status|state|stage|confirm|check/i.test(String(x.string))).map(([k]) => k)];
+    const f = ['user_id', ...Object.entries(meta).filter(([k, x]) => k !== 'user_id' && ['many2one', 'char'].includes(x.type) && /sales\s*-?\s*(person|rep|man|agent)/i.test(String(x.string)) && !/approv|status|state|stage|confirm|check|manag|leader|customer|partner|current/i.test(String(x.string))).map(([k]) => k)];
     const since = new Date(Date.now() - 90 * DAY).toISOString().slice(0, 10) + ' 00:00:00';
     const rows = await sr(cfg, 'sale.order', [['date_order', '>=', since]], f, { app: 'Sales', limit: 20000 });
     const set = new Set(); for (const r of rows) for (const k of f) { const v = Array.isArray(r[k]) ? nm(r[k]) : typeof r[k] === 'string' ? r[k].trim() : ''; if (v) set.add(v); }
@@ -104,7 +104,7 @@ async function ordersOf(odooName, day) {
   try {
     const rows = await sr(cfg, 'sale.order', [['state', 'in', ['sale', 'done']], ['date_order', '>=', f(a)], ['date_order', '<', f(b)]], ['name', 'partner_id', 'amount_untaxed', 'date_order', 'user_id'], { app: 'Sales', limit: 2000 });
     let meta = {}; try { meta = await call(cfg, 'sale.order', 'fields_get', [], { attributes: ['string', 'type'] }); } catch (e) { /* user_id */ }
-    const extra = Object.entries(meta).filter(([k, x]) => k !== 'user_id' && ['many2one', 'char'].includes(x.type) && /sales\s*-?\s*(person|rep|man|agent)/i.test(String(x.string)) && !/approv|status|state|stage|confirm|check/i.test(String(x.string))).map(([k]) => k);
+    const extra = Object.entries(meta).filter(([k, x]) => k !== 'user_id' && ['many2one', 'char'].includes(x.type) && /sales\s*-?\s*(person|rep|man|agent)/i.test(String(x.string)) && !/approv|status|state|stage|confirm|check|manag|leader|customer|partner|current/i.test(String(x.string))).map(([k]) => k);
     const more = extra.length ? await sr(cfg, 'sale.order', [['id', 'in', rows.map((r) => r.id)]], ['id', ...extra], { limit: 2000 }) : [];
     const M = new Map(more.map((r) => [r.id, r]));
     const v = (x) => (Array.isArray(x) ? nm(x) : typeof x === 'string' ? x.trim() : '');

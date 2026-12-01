@@ -2756,7 +2756,7 @@ S.od={tab:'brief',month:'',cache:{},loading:false,err:'',data:null};
 async function loadOdoo(_m,refresh){
   const od=S.od;
   if((OD_ADMIN.has(od.tab)||(OD_CEO.has(od.tab)&&!isCeo())||!odTabOk(od.tab))&&!isAdmin()){const f=odGroups()[0];od.tab=f?f[2][0][0]:'brief'}
-  const pq=OD_ADMIN.has(od.tab)||OD_CEO.has(od.tab)||od.tab==='live'?(S.lv&&S.lv.m==='prev'?'lvm=prev':''):perQuery(),key=od.tab+'|'+pq;
+  const pq=OD_ADMIN.has(od.tab)||OD_CEO.has(od.tab)||od.tab==='live'?[S.lv&&S.lv.m==='prev'?'lvm=prev':'',S.lv&&S.lv.x==='sales'?'lvx=sales':''].filter(Boolean).join('&'):perQuery(),key=od.tab+'|'+pq;
   if(!refresh&&od.cache[key]){od.data=od.cache[key];od.loading=false;renderOdoo();return}
   const want=od.tab; // the tab this request is for: a slow answer must not replace a tab opened after it
   od.loading=true;od.err='';renderOdoo();
@@ -3111,6 +3111,7 @@ document.addEventListener('click',async e=>{
   else if(a==='mp-stop'){const st=S.mp.day&&S.mp.day.stops[+b.dataset.i];if(st&&S.mp.map)S.mp.map.setView([st.lat,st.lng],16)}
   else if(a==='lv-open'){const k=b.dataset.rep;S.lv.open.has(k)?S.lv.open.delete(k):S.lv.open.add(k);renderOdoo()}
   else if(a==='lv-month'){S.lv.m=b.dataset.m;loadOdoo()}
+  else if(a==='lv-meas'){S.lv.x=b.dataset.x;loadOdoo()}
   else if(a==='lv-sort'){S.lv.sort=b.dataset.s;renderOdoo()}
   else if(a==='lv-feed'){S.lv.feed=b.dataset.f;renderOdoo()}
   else if(a==='meta-tab'){S.meta.tab=b.dataset.tab;S.meta.err='';loadMeta()}
@@ -4106,7 +4107,8 @@ function pageIn(){const v=$('#view');if(!v)return;v.classList.remove('pg-in');vo
 document.addEventListener('keydown',e=>{if(e.key==='Escape')sheetClose()});
 
 /* ---------- Live sales tracker (Odoo > Sales > Live tracker) ---------- */
-S.lv={open:new Set(),sort:'pace',feed:'all',tick:0,m:''};
+S.lv={open:new Set(),sort:'pace',feed:'all',tick:0,m:'',x:''};
+const lvMeas=()=>S.lv.x==='sales'?['Sales','confirmed orders before VAT']:['Delivered & invoiced','delivered and invoiced, before VAT'];
 const LV_ST={hit:['Target hit','#1F9D74'],ahead:['Ahead','#1F9D74'],track:['On track','#3E7BD6'],behind:['Behind','#D9962B'],risk:['At risk','#D64545'],none:['No target','#8A8F98']};
 const lvM=v=>v===null||v===undefined?'–':money(v);
 const lvS=v=>{if(v===null||v===undefined)return '–';const c=(S.od.data&&S.od.data.currency)||'';return (v<0?'−':'')+shortNum(Math.abs(v))+(c?' '+c:'')};
@@ -4133,18 +4135,21 @@ function lvCurve(p,cal,W=560,H=150){
 }
 function lvSentence(p,cal){
   const f=n=>esc(lvS(n));
-  if(!p.target)return `No monthly target set. Invoiced <b>${f(p.month.invoiced)}</b> so far${p.vsPrev!==null?`, ${p.vsPrev>=0?'up':'down'} ${Math.abs(Math.round(p.vsPrev))}% on the same point last month`:''}. Set a target on the Salespeople tab to see the pace.`;
-  if(p.status==='hit')return `<b>Target reached</b>: ${f(p.month.invoiced)} invoiced against ${f(p.target)}. Everything from here is extra.`;
+  const ML=lvMeas()[0].toLowerCase();
+  if(!p.target)return `No monthly target set. ${lvMeas()[0]} <b>${f(p.achieved)}</b> so far${p.vsPrev!==null?`, ${p.vsPrev>=0?'up':'down'} ${Math.abs(Math.round(p.vsPrev))}% on the same point last month`:''}. ${S.od.data&&S.od.data.sections&&S.od.data.sections[0]&&S.od.data.sections[0].bless?'Targets are set in Odoo (Field Sales › Targets).':'Set a target on the Salespeople tab to see the pace.'}`;
+  if(p.status==='hit')return `<b>Target reached</b>: ${f(p.achieved)} ${ML} against ${f(p.target)}. Everything from here is extra.`;
   const gap=(p.pct||0)-p.expPct,pj=p.projected!==null?` At this pace the month ends near <b>${f(p.projected)}</b> (${lvPct(p.projectedPct)} of target).`:'';
-  return `${p.status==='ahead'||p.status==='track'?'On pace':'Behind pace'}: <b>${lvPct(p.pct)}</b> of target invoiced with ${Math.round(p.expPct)}% of the working month gone (${gap>=0?'+':''}${Math.round(gap)} points).${pj}${p.perDay?` Needs <b>${f(p.perDay)} a working day</b> for the ${cal.wdLeft} day${cal.wdLeft===1?'':'s'} left.`:''}`;
+  return `${p.status==='ahead'||p.status==='track'?'On pace':'Behind pace'}: <b>${lvPct(p.pct)}</b> of target ${ML} with ${Math.round(p.expPct)}% of the working month gone (${gap>=0?'+':''}${Math.round(gap)} points).${pj}${p.perDay?` Needs <b>${f(p.perDay)} a working day</b> for the ${cal.wdLeft} day${cal.wdLeft===1?'':'s'} left.`:''}`;
 }
 function lvCard(p,cal){
   const st=LV_ST[p.status],open=S.lv.open.has(p.name),idle=p.idleDays!==null&&p.idleDays>=3;
   const vs=p.vsPrev===null?'':`<span class="lv-vs ${p.vsPrev>=0?'up':'down'}">${p.vsPrev>=0?'▲':'▼'} ${Math.abs(Math.round(p.vsPrev))}%<small> vs last month</small></span>`;
-  const kv=(l,v,s)=>`<div class="lv-kv"><span>${l}</span><b>${v}</b>${s?`<small>${s}</small>`:''}</div>`;
+  const kv=(l,v,s)=>`<div class="lv-kv"><span>${l}</span><b>${v}</b>${s?`<small>${s}</small>`:''}</div>`,V=p.visits;
+  const vkv=V?kv('Visits',V.target?`${V.done} / ${V.target}`:String(V.made),[V.pct!==null?lvPct(V.pct)+' of visit target':'',V.strike!==null?lvPct(V.strike)+' ordered':''].filter(Boolean).join(' · ')||'this month'):'';
   const det=open?`<div class="lv-det"><p class="lv-say">${lvSentence(p,cal)}</p>
     <div class="lv-chart"><div class="lv-leg"><span><i style="background:${st[1]}"></i>Invoiced so far</span><span><i class="sl"></i>Ordered so far</span>${p.target?'<span><i class="tl"></i>Pace to target</span>':''}${p.projected!==null?'<span><i class="pj"></i>Where this pace ends</span>':''}</div>${lvCurve(p,cal)}</div>
-    <div class="lv-cols"><div><h4>Today</h4>${p.todayList.length?`<ul class="lv-list">${p.todayList.slice(0,8).map(o=>`<li><time>${esc(o.time)}</time><span>${esc(o.customer)}<small>${esc(o.name)}</small></span><b>${esc(lvS(o.amount))}</b></li>`).join('')}</ul>`:'<p class="muted">No confirmed orders yet today.</p>'}</div>
+    ${V&&(V.today.length||V.reasons.length)?`<div class="lv-cols"><div><h4>Visits today${V.todayPlanned?` · ${V.todayPlanned} still planned`:''}</h4><ul class="lv-list">${V.today.map(v=>`<li><time>${esc(v.time)}</time><span>${esc(v.customer)}<small>${v.state==='planned'?'planned':v.state==='in_progress'?'there now':v.outcome==='order'?'ordered'+(v.amount?' · '+esc(lvS(v.amount)):''):'no order'}${v.mins?' · '+v.mins+' min':''}${v.flagged?' · <b class="neg">location flagged</b>':''}</small></span></li>`).join('')||'<li class="muted">None yet</li>'}</ul></div><div><h4>Visits this month</h4><ul class="lv-list"><li><span>Made (as BLESS counts them)</span><b>${V.done}${V.target?' of '+V.target:''}</b></li><li><span>Ended in an order</span><b>${lvPct(V.strike)}</b></li><li><span>Average time on site</span><b>${V.avgMin!==null?V.avgMin+' min':'–'}</b></li>${V.flagged?`<li><span>Location flagged</span><b class="neg">${V.flagged}</b></li>`:''}</ul></div><div><h4>Why no order</h4>${V.reasons.length?`<ul class="lv-list">${V.reasons.map(([r,n])=>`<li><span>${esc(r)}</span><b>${n}</b></li>`).join('')}</ul>`:'<p class="muted">No reasons recorded.</p>'}</div></div>`:''}
+    <div class="lv-cols"><div><h4>Orders today</h4>${p.todayList.length?`<ul class="lv-list">${p.todayList.slice(0,8).map(o=>`<li><time>${esc(o.time)}</time><span>${esc(o.customer)}<small>${esc(o.name)}</small></span><b>${esc(lvS(o.amount))}</b></li>`).join('')}</ul>`:'<p class="muted">No confirmed orders yet today.</p>'}</div>
     <div><h4>Top distributors this month</h4>${p.top.length?`<ul class="lv-list">${p.top.map(t=>`<li><span>${esc(t.name)}<small>${t.orders} order${t.orders===1?'':'s'}</small></span><b>${esc(lvS(t.sales))}</b></li>`).join('')}</ul>`:'<p class="muted">No orders this month yet.</p>'}</div>
     <div><h4>This month</h4><ul class="lv-list">
       <li><span>Ordered (before tax)</span><b>${esc(lvS(p.month.sales))}</b></li><li><span>Invoiced, net of credit notes</span><b>${esc(lvS(p.month.invoiced))}</b></li>
@@ -4157,11 +4162,11 @@ function lvCard(p,cal){
   return `<article class="lv-card${open?' open':''}" style="--st:${st[1]}">
   <button class="lv-top" data-act="lv-open" data-rep="${esc(p.name)}" aria-expanded="${open}">
     <span class="lv-av" style="--h:${lvHue(p.name)}">${esc(lvIni(p.name))}</span>
-    <span class="lv-nm"><b>${esc(p.name)}</b><span class="lv-pill" style="--c:${st[1]}">${st[0]}</span>${idle?`<span class="lv-pill" style="--c:#D64545">No orders ${p.idleDays} days</span>`:''}<small>Last activity ${esc(lvAgo(p.last&&p.last.ms))}${p.last?` · ${esc(p.last.what)} for ${esc(p.last.customer)}`:''}</small></span>
+    <span class="lv-nm"><b>${esc(p.name)}</b><span class="lv-pill" style="--c:${st[1]}">${st[0]}</span>${idle?`<span class="lv-pill" style="--c:#D64545">No orders ${p.idleDays} days</span>`:''}${V&&V.now?`<span class="lv-pill" style="--c:#3E7BD6">On a visit · ${esc(V.now.customer)} since ${esc(V.now.time)}</span>`:''}<small>Last activity ${esc(lvAgo(p.last&&p.last.ms))}${p.last?` · ${esc(p.last.what)} for ${esc(p.last.customer)}`:''}</small></span>
     ${lvRing(p)}
   </button>
   <div class="lv-bar" title="Invoiced against target; the line marks where they should be by now"><i style="width:${Math.min(100,p.pct||0)}%"></i>${p.target?`<em style="left:${Math.min(100,p.expPct)}%"></em>`:''}</div>
-  <div class="lv-kvs">${kv('Invoiced',esc(lvS(p.month.invoiced)),p.target?'of '+esc(lvS(p.target)):'no target')}${kv('Month-end pace',esc(lvS(p.projected)),p.projectedPct!==null?lvPct(p.projectedPct)+' of target':'')}${kv('Needed a day',p.perDay===null?'–':esc(lvS(p.perDay)),p.target?cal.wdLeft+' days left':'')}${kv('Today',esc(lvS(p.today.sales)),`${p.today.orders} order${p.today.orders===1?'':'s'}${p.today.quotes?' · '+p.today.quotes+' quote'+(p.today.quotes===1?'':'s'):''}`)}${kv('Open quotes',esc(lvS(p.open.quoteValue)),p.open.quotes+' waiting')}</div>
+  <div class="lv-kvs">${kv(lvMeas()[0],esc(lvS(p.achieved)),p.target?'of '+esc(lvS(p.target))+(S.lv.x==='sales'?(p.actualPct!==null?' · delivered '+lvPct(p.actualPct):''):(p.salesPct!==null?' · sales '+lvPct(p.salesPct):'')):'no target')}${vkv}${kv('Month-end pace',esc(lvS(p.projected)),p.projectedPct!==null?lvPct(p.projectedPct)+' of target':'')}${kv('Needed a day',p.perDay===null?'–':esc(lvS(p.perDay)),p.target?cal.wdLeft+' days left':'')}${kv('Today',esc(lvS(p.today.sales)),`${p.today.orders} order${p.today.orders===1?'':'s'}${p.today.quotes?' · '+p.today.quotes+' quote'+(p.today.quotes===1?'':'s'):''}`)}${V?'':kv('Open quotes',esc(lvS(p.open.quoteValue)),p.open.quotes+' waiting')}</div>
   <div class="lv-foot">${vs}<span class="muted">${p.month.orders} orders · ${p.month.distributors} distributor${p.month.distributors===1?'':'s'} this month</span><button class="lv-more" data-act="lv-open" data-rep="${esc(p.name)}">${open?'Hide details':'Details'} ${open?'▴':'▾'}</button></div>
   ${det}</article>`;
 }
@@ -4179,10 +4184,10 @@ function livePage(sec){
   const fd=sec.feed.filter(f=>L.feed==='all'||f.kind===L.feed);
   const feed=fd.length?`<ol class="lv-feed">${fd.slice(0,25).map(f=>`<li class="${f.kind}"><time>${f.day===cal.today?esc(f.time):esc(lvDay(f.day).replace(/^\w+ /,''))}</time><span><b>${esc(f.rep)}</b> ${f.kind==='order'?'confirmed an order':'made a quotation'} for ${esc(f.customer)}<small>${esc(f.name)}</small></span><em>${esc(lvS(f.amount))}</em></li>`).join('')}</ol>`:'<p class="muted">Nothing yet this month.</p>';
   return `<section class="lv-hero">
-    <div class="lv-live"><div class="lv-bar2"><div class="seg"><button class="segb${past?'':' on'}" data-act="lv-month" data-m="">This month</button><button class="segb${past?' on':''}" data-act="lv-month" data-m="prev">Last month</button></div></div>${past?`<span>Final result for <b>${esc(mName)}</b> · updated ${esc(upd)}</span>`:`<i></i>Live · ${esc(mName)} · updated ${esc(upd)} · refreshes every minute`}<button class="btn sm" data-act="od-refresh" ${S.od.loading?'disabled':''}>${S.od.loading?'Updating…':'Update now'}</button></div>
-    <div class="lv-hgrid"><div class="lv-hring">${teamRing}<div><span class="eyebrow">Team this month</span><h2>${esc(lvS(t.invoiced))} invoiced</h2><p class="muted">${t.target?`of ${esc(lvS(t.target))} target · `:''}${gone}% of the working month gone (day ${cal.wdDone} of ${cal.wdTotal})${t.vsPrev!==null?` · <span class="lv-vs ${t.vsPrev>=0?'up':'down'}">${t.vsPrev>=0?'▲':'▼'} ${Math.abs(Math.round(t.vsPrev))}% vs same point last month</span>`:''}</p>
+    <div class="lv-live"><div class="lv-bar2"><div class="seg"><button class="segb${past?'':' on'}" data-act="lv-month" data-m="">This month</button><button class="segb${past?' on':''}" data-act="lv-month" data-m="prev">Last month</button></div><div class="seg"><button class="segb${S.lv.x==='sales'?'':' on'}" data-act="lv-meas" data-x="">Delivered &amp; invoiced</button><button class="segb${S.lv.x==='sales'?' on':''}" data-act="lv-meas" data-x="sales">Sales</button></div></div>${past?`<span>Final result for <b>${esc(mName)}</b> · updated ${esc(upd)}</span>`:`<i></i>Live · ${esc(mName)} · updated ${esc(upd)} · refreshes every minute`}<button class="btn sm" data-act="od-refresh" ${S.od.loading?'disabled':''}>${S.od.loading?'Updating…':'Update now'}</button></div>
+    <div class="lv-hgrid"><div class="lv-hring">${teamRing}<div><span class="eyebrow">Team this month</span><h2>${esc(lvS(t.invoiced))}</h2><p class="muted">${esc(lvMeas()[1])} · ${t.target?`of ${esc(lvS(t.target))} target · `:''}${gone}% of the working month gone (day ${cal.wdDone} of ${cal.wdTotal})${t.vsPrev!==null?` · <span class="lv-vs ${t.vsPrev>=0?'up':'down'}">${t.vsPrev>=0?'▲':'▼'} ${Math.abs(Math.round(t.vsPrev))}% vs same point last month</span>`:''}</p>
       <div class="lv-month"><i style="width:${gone}%"></i></div></div></div>${!past&&cal.wdDone<=2?`<p class="lv-early">The month has just started, so most numbers are still small. Press <b>Last month</b> to see how everyone finished.</p>`:''}
-    <div class="lv-tiles">${tile('Today',esc(lvS(t.todaySales)),`${t.todayOrders} orders · ${t.activeToday} of ${ps.length} people active`,'hot')}${tile('This week',esc(lvS(t.weekSales)),'ordered since Saturday')}${tile('Month-end pace',esc(lvS(t.projected)),t.target&&t.projected!==null?lvPct(t.projected/t.target*100)+' of team target':'if this pace holds')}${tile('Open quotations',esc(lvS(t.openQuoteValue)),t.openQuotes+' waiting to be confirmed')}${tile('To invoice',esc(lvS(t.toInvoice)),'ordered this month, not invoiced')}</div></div>
+    <div class="lv-tiles">${tile('Today',esc(lvS(t.todaySales)),`${t.todayOrders} orders · ${t.activeToday} of ${ps.length} people active`,'hot')}${tile('This week',esc(lvS(t.weekSales)),'ordered since Saturday')}${tile('Month-end pace',esc(lvS(t.projected)),t.target&&t.projected!==null?lvPct(t.projected/t.target*100)+' of team target':'if this pace holds')}${tile('Open quotations',esc(lvS(t.openQuoteValue)),t.openQuotes+' waiting to be confirmed')}${t.visitTarget||t.visitsDone?tile('Visits',`${t.visitsDone}${t.visitTarget?' / '+t.visitTarget:''}`,`${t.visitsToday} today · ${t.plannedToday} still planned · ${t.onVisitNow} on a visit now`):tile('To invoice',esc(lvS(t.toInvoice)),'ordered this month, not invoiced')}</div></div>
     <div class="lv-chips">${['ahead','track','behind','risk','hit'].filter(k=>cnt(k)).map(k=>`<span class="lv-pill" style="--c:${LV_ST[k][1]}">${cnt(k)} ${LV_ST[k][0].toLowerCase()}</span>`).join('')}${cnt('none')?`<span class="lv-pill" style="--c:#8A8F98">${cnt('none')} without a target</span>`:''}</div>
   </section>
   <div class="lv-grid"><div class="lv-main">
@@ -4190,15 +4195,15 @@ function livePage(sec){
     ${ps.length?ps.map(p=>lvCard(p,cal)).join(''):empty('No sales activity yet','Nobody has orders, invoices, quotations or a target this month.')}
     ${sysNote?`<p class="muted lv-note">Not counted for anyone: ${sysNote}. These usually come from imports or have no salesperson filled in on Odoo. Put the right salesperson on them in Odoo and they move to that person.</p>`:''}
   </div><aside class="lv-side">
-    ${board?`<section class="lv-panel"><h3>Race to target</h3><p class="muted">Bar = invoiced. Thin line = where they should be today. End mark = 100%.</p><ol class="lv-board">${board}</ol></section>`:''}
+    ${board?`<section class="lv-panel"><h3>Race to target</h3><p class="muted">Bar = ${esc(lvMeas()[0].toLowerCase())}. Thin line = where they should be today. End mark = 100%.</p><ol class="lv-board">${board}</ol></section>`:''}
     <section class="lv-panel"><div class="lv-bar2"><h3>Live activity</h3><div class="seg">${[['all','All'],['order','Orders'],['quote','Quotes']].map(([k,l])=>`<button class="segb${L.feed===k?' on':''}" data-act="lv-feed" data-f="${k}">${l}</button>`).join('')}</div></div>${feed}</section>
     <section class="lv-panel lv-how"><h3>How to read this</h3><ul>
-      <li><b>Target %</b> is invoiced before VAT (posted invoices minus credit notes) against the monthly target, like the Salespeople tab.</li>
+      <li><b>Target %</b>: ${sec.bless?'<b>Delivered &amp; invoiced</b> («المحقق فعلياً») or <b>Sales</b> (confirmed orders) before VAT against the rep\'s monthly target in Odoo, exactly as BLESS\'s «الحوافز» counts them.':'invoiced before VAT (posted invoices minus credit notes) against the monthly target, like the Salespeople tab.'}</li>${sec.bless?'<li><b>Visits</b> are counted as BLESS does: each pharmacy up to what its class asks a month (A 4, B 2, C 1).</li>':''}
       <li><b>On track</b> means within 5% of where they should be by now. The month counts working days only (Friday off); today counts as it goes.</li>
       <li><b>Month-end pace</b> = invoiced so far ÷ working days gone × working days in the month.</li>
       <li><b>Needed a day</b> = what is left of the target ÷ working days left.</li>
       <li><b>Today</b> and <b>This week</b> are confirmed orders before tax, in Cairo time.</li></ul>
-      <p class="muted">${esc(sec.source||'')} Targets are set on Odoo › Sales › Salespeople.</p></section>
+      <p class="muted">${esc(sec.source||'')} ${sec.odooTargets?'Targets come from Odoo (Field Sales › Targets).':'Targets are set on Odoo › Sales › Salespeople.'}</p></section>
   </aside></div>`;
 }
 setInterval(()=>{if(S.screen==='app'&&S.route==='odoo'&&S.od.tab==='live'&&S.lv.m!=='prev'&&!S.od.loading&&document.visibilityState==='visible')loadOdoo(undefined,true)},60000);
