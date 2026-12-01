@@ -1,5 +1,6 @@
 import { call, sr, nm } from './_odoo.js';
 import { loadTargets } from './_targets.js';
+import { planMonth } from './_plan.js';
 
 /* Live sales tracker: today, this week and this month for every salesperson, read live from Odoo.
    The target is measured on INVOICED before VAT (posted invoices minus credit notes), the same rule as the Salespeople tab.
@@ -175,6 +176,7 @@ export async function buildLive(cfg, nowMs = Date.now(), past = false, measure =
   const byName = new Map(hist.map((o) => [o.name, who(o)]));
   const invWho = (i) => { for (const ref of String(i.invoice_origin || '').split(/[,\s]+/)) if (byName.has(ref)) return byName.get(ref); return nm(i.invoice_user_id) || 'No salesperson'; };
   let targets = new Map(); try { targets = await loadTargets(); } catch (e) { /* no database */ }
+  try { const pm = await planMonth(cal.mStart.slice(0, 7)); for (const [k, v] of pm) targets.set(k, v); } catch (e) { /* no plan */ } // the Hub's plan (Targets & plan) beats the old flat targets
   // BLESS's own monthly targets and visits (bless.field.target, bless.visit): the same figures as BLESS's «الحوافز» and Visits Desk
   const ext = new Map(); let visits = [], odooTargets = false;
   if (bless) {
