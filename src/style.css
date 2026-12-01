@@ -2451,3 +2451,5 @@ body{margin:0}
 @media (max-width:1200px){.lv-grid{grid-template-columns:1fr}.lv-side{position:static}.lv-kvs{grid-template-columns:repeat(3,minmax(0,1fr))}.lv-cols{grid-template-columns:1fr 1fr}}
 @media (max-width:760px){.lv-hero{padding:16px}.lv-hgrid{grid-template-columns:1fr}.lv-hring .lv-ring{width:96px;height:96px}.lv-hring h2{font-size:1.35rem}
   .lv-kvs{grid-template-columns:1fr 1fr}.lv-cols{grid-template-columns:1fr}.lv-top .lv-ring{width:74px;height:74px}.lv-live .btn{margin-left:0}}
+.lv-early{margin:0;padding:10px 14px;border-radius:14px;background:var(--card);border:1px dashed var(--line);font-size:.86rem}
+.lv-live .lv-bar2{margin-right:6px}

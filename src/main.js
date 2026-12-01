@@ -2753,7 +2753,7 @@ S.od={tab:'brief',month:'',cache:{},loading:false,err:'',data:null};
 async function loadOdoo(_m,refresh){
   const od=S.od;
   if((OD_ADMIN.has(od.tab)||(OD_CEO.has(od.tab)&&!isCeo())||!odTabOk(od.tab))&&!isAdmin()){const f=odGroups()[0];od.tab=f?f[2][0][0]:'brief'}
-  const pq=OD_ADMIN.has(od.tab)||OD_CEO.has(od.tab)||od.tab==='live'?'':perQuery(),key=od.tab+'|'+pq;
+  const pq=OD_ADMIN.has(od.tab)||OD_CEO.has(od.tab)||od.tab==='live'?(S.lv&&S.lv.m==='prev'?'lvm=prev':''):perQuery(),key=od.tab+'|'+pq;
   if(!refresh&&od.cache[key]){od.data=od.cache[key];od.loading=false;renderOdoo();return}
   const want=od.tab; // the tab this request is for: a slow answer must not replace a tab opened after it
   od.loading=true;od.err='';renderOdoo();
@@ -3102,6 +3102,7 @@ document.addEventListener('click',async e=>{
   else if(a==='od-tab'){S.od.rep='';S.od.tab=b.dataset.tab;(S.od.last=S.od.last||{})[odGroup(S.od.tab)[0]]=S.od.tab;S.od.err='';loadOdoo()}
   else if(a==='od-refresh')loadOdoo(undefined,true);
   else if(a==='lv-open'){const k=b.dataset.rep;S.lv.open.has(k)?S.lv.open.delete(k):S.lv.open.add(k);renderOdoo()}
+  else if(a==='lv-month'){S.lv.m=b.dataset.m;loadOdoo()}
   else if(a==='lv-sort'){S.lv.sort=b.dataset.s;renderOdoo()}
   else if(a==='lv-feed'){S.lv.feed=b.dataset.f;renderOdoo()}
   else if(a==='meta-tab'){S.meta.tab=b.dataset.tab;S.meta.err='';loadMeta()}
@@ -4097,7 +4098,7 @@ function pageIn(){const v=$('#view');if(!v)return;v.classList.remove('pg-in');vo
 document.addEventListener('keydown',e=>{if(e.key==='Escape')sheetClose()});
 
 /* ---------- Live sales tracker (Odoo > Sales > Live tracker) ---------- */
-S.lv={open:new Set(),sort:'pace',feed:'all',tick:0};
+S.lv={open:new Set(),sort:'pace',feed:'all',tick:0,m:''};
 const LV_ST={hit:['Target hit','#1F9D74'],ahead:['Ahead','#1F9D74'],track:['On track','#3E7BD6'],behind:['Behind','#D9962B'],risk:['At risk','#D64545'],none:['No target','#8A8F98']};
 const lvM=v=>v===null||v===undefined?'–':money(v);
 const lvS=v=>{if(v===null||v===undefined)return '–';const c=(S.od.data&&S.od.data.currency)||'';return (v<0?'−':'')+shortNum(Math.abs(v))+(c?' '+c:'')};
@@ -4160,7 +4161,8 @@ function livePage(sec){
   const cal=sec.cal,t=sec.team,L=S.lv;
   const order={hit:0,ahead:1,track:2,behind:3,risk:4,none:5};
   const ps=sec.people.filter(p=>p.name!=='No salesperson').slice().sort(L.sort==='today'?(a,b)=>b.today.sales-a.today.sales:L.sort==='name'?(a,b)=>a.name.localeCompare(b.name):L.sort==='invoiced'?(a,b)=>b.month.invoiced-a.month.invoiced:(a,b)=>(b.pct===null?-1:b.pct)-(a.pct===null?-1:a.pct)||b.month.invoiced-a.month.invoiced);
-  const none=sec.people.find(p=>p.name==='No salesperson');
+  const past=!!cal.past,mName=new Date(cal.mStart+'T12:00:00Z').toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
+  const sysNote=(sec.system||[]).map(x=>`${x.orders?`${x.orders} order${x.orders===1?'':'s'} (${esc(lvS(x.sales))})`:''}${x.orders&&x.quotes?' and ':''}${x.quotes?`${x.quotes} open quotation${x.quotes===1?'':'s'} (${esc(lvS(x.quoteValue))})`:''} are under <b>${esc(x.name)}</b>`).join('; ');
   const cnt=k=>ps.filter(p=>p.status===k).length,gone=Math.round(cal.expected*100);
   const upd=new Date(sec.asOf).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Africa/Cairo'});
   const tile=(l,v,s,cls='')=>`<div class="lv-tile ${cls}"><span>${l}</span><b>${v}</b>${s?`<small>${s}</small>`:''}</div>`;
@@ -4169,16 +4171,16 @@ function livePage(sec){
   const fd=sec.feed.filter(f=>L.feed==='all'||f.kind===L.feed);
   const feed=fd.length?`<ol class="lv-feed">${fd.slice(0,25).map(f=>`<li class="${f.kind}"><time>${f.day===cal.today?esc(f.time):esc(lvDay(f.day).replace(/^\w+ /,''))}</time><span><b>${esc(f.rep)}</b> ${f.kind==='order'?'confirmed an order':'made a quotation'} for ${esc(f.customer)}<small>${esc(f.name)}</small></span><em>${esc(lvS(f.amount))}</em></li>`).join('')}</ol>`:'<p class="muted">Nothing yet this month.</p>';
   return `<section class="lv-hero">
-    <div class="lv-live"><i></i>Live · updated ${esc(upd)} · refreshes every minute<button class="btn sm" data-act="od-refresh" ${S.od.loading?'disabled':''}>${S.od.loading?'Updating…':'Update now'}</button></div>
+    <div class="lv-live"><div class="lv-bar2"><div class="seg"><button class="segb${past?'':' on'}" data-act="lv-month" data-m="">This month</button><button class="segb${past?' on':''}" data-act="lv-month" data-m="prev">Last month</button></div></div>${past?`<span>Final result for <b>${esc(mName)}</b> · updated ${esc(upd)}</span>`:`<i></i>Live · ${esc(mName)} · updated ${esc(upd)} · refreshes every minute`}<button class="btn sm" data-act="od-refresh" ${S.od.loading?'disabled':''}>${S.od.loading?'Updating…':'Update now'}</button></div>
     <div class="lv-hgrid"><div class="lv-hring">${teamRing}<div><span class="eyebrow">Team this month</span><h2>${esc(lvS(t.invoiced))} invoiced</h2><p class="muted">${t.target?`of ${esc(lvS(t.target))} target · `:''}${gone}% of the working month gone (day ${cal.wdDone} of ${cal.wdTotal})${t.vsPrev!==null?` · <span class="lv-vs ${t.vsPrev>=0?'up':'down'}">${t.vsPrev>=0?'▲':'▼'} ${Math.abs(Math.round(t.vsPrev))}% vs same point last month</span>`:''}</p>
-      <div class="lv-month"><i style="width:${gone}%"></i></div></div></div>
+      <div class="lv-month"><i style="width:${gone}%"></i></div></div></div>${!past&&cal.wdDone<=2?`<p class="lv-early">The month has just started, so most numbers are still small. Press <b>Last month</b> to see how everyone finished.</p>`:''}
     <div class="lv-tiles">${tile('Today',esc(lvS(t.todaySales)),`${t.todayOrders} orders · ${t.activeToday} of ${ps.length} people active`,'hot')}${tile('This week',esc(lvS(t.weekSales)),'ordered since Saturday')}${tile('Month-end pace',esc(lvS(t.projected)),t.target&&t.projected!==null?lvPct(t.projected/t.target*100)+' of team target':'if this pace holds')}${tile('Open quotations',esc(lvS(t.openQuoteValue)),t.openQuotes+' waiting to be confirmed')}${tile('To invoice',esc(lvS(t.toInvoice)),'ordered this month, not invoiced')}</div></div>
     <div class="lv-chips">${['ahead','track','behind','risk','hit'].filter(k=>cnt(k)).map(k=>`<span class="lv-pill" style="--c:${LV_ST[k][1]}">${cnt(k)} ${LV_ST[k][0].toLowerCase()}</span>`).join('')}${cnt('none')?`<span class="lv-pill" style="--c:#8A8F98">${cnt('none')} without a target</span>`:''}</div>
   </section>
   <div class="lv-grid"><div class="lv-main">
     <div class="lv-bar2"><h3>Each salesperson</h3><div class="seg">${[['pace','Target %'],['invoiced','Invoiced'],['today','Today'],['name','A–Z']].map(([k,l])=>`<button class="segb${L.sort===k?' on':''}" data-act="lv-sort" data-s="${k}">${l}</button>`).join('')}</div></div>
     ${ps.length?ps.map(p=>lvCard(p,cal)).join(''):empty('No sales activity yet','Nobody has orders, invoices, quotations or a target this month.')}
-    ${none&&(none.month.orders||none.open.quotes)?`<p class="muted lv-note">${none.month.orders} order${none.month.orders===1?'':'s'} (${esc(lvS(none.month.sales))}) this month have no salesperson filled in on Odoo, so they are not in anyone's numbers.</p>`:''}
+    ${sysNote?`<p class="muted lv-note">Not counted for anyone: ${sysNote}. These usually come from imports or have no salesperson filled in on Odoo. Put the right salesperson on them in Odoo and they move to that person.</p>`:''}
   </div><aside class="lv-side">
     ${board?`<section class="lv-panel"><h3>Race to target</h3><p class="muted">Bar = invoiced. Thin line = where they should be today. End mark = 100%.</p><ol class="lv-board">${board}</ol></section>`:''}
     <section class="lv-panel"><div class="lv-bar2"><h3>Live activity</h3><div class="seg">${[['all','All'],['order','Orders'],['quote','Quotes']].map(([k,l])=>`<button class="segb${L.feed===k?' on':''}" data-act="lv-feed" data-f="${k}">${l}</button>`).join('')}</div></div>${feed}</section>
@@ -4191,4 +4193,4 @@ function livePage(sec){
       <p class="muted">${esc(sec.source||'')} Targets are set on Odoo › Sales › Salespeople.</p></section>
   </aside></div>`;
 }
-setInterval(()=>{if(S.screen==='app'&&S.route==='odoo'&&S.od.tab==='live'&&!S.od.loading&&document.visibilityState==='visible')loadOdoo(undefined,true)},60000);
+setInterval(()=>{if(S.screen==='app'&&S.route==='odoo'&&S.od.tab==='live'&&S.lv.m!=='prev'&&!S.od.loading&&document.visibilityState==='visible')loadOdoo(undefined,true)},60000);

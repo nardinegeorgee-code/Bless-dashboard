@@ -9,6 +9,7 @@ const TZ = process.env.DASHBOARD_TZ || 'Africa/Cairo';
 const OFF = [5]; // Friday (0 = Sunday)
 const n0 = (v) => (typeof v === 'number' && isFinite(v) ? v : 0);
 const DAY = 86400000;
+const SYSTEM = /^(odoobot|__system__|public user|administrator|no salesperson)$/i; // not real salespeople: shown as a note, not as a card
 
 /** 'YYYY-MM-DD HH:MM:SS' (UTC from Odoo) -> { day, time, ms } in the dashboard time zone. */
 export function local(utc) {
@@ -26,7 +27,8 @@ function workDays(a, b) { let n = 0; for (let d = a; d <= b; d = addD(d, 1)) if 
 const monthEnd = (day) => ymd(new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7), 0)));
 
 /** The calendar for "now": month to date, week to date, the same point last month. */
-export function calendar(nowMs = Date.now()) {
+export function calendar(nowMs = Date.now(), past = false) {
+  if (past) { const t0 = local(new Date(nowMs).toISOString().slice(0, 19).replace('T', ' ')).day; nowMs = Date.parse(t0.slice(0, 8) + '01T00:00:00Z') - 3 * 3600000; } // 23:00 Cairo on the last day of last month: the month is complete
   const today = local(new Date(nowMs).toISOString().slice(0, 19).replace('T', ' ')).day;
   const mStart = today.slice(0, 8) + '01', mEnd = monthEnd(today);
   const wStart = addD(today, -((dow(today) + 1) % 7)); // back to Saturday
@@ -37,7 +39,7 @@ export function calendar(nowMs = Date.now()) {
   const hour = +new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(new Date(nowMs));
   const part = work(today) ? Math.min(1, Math.max(0, (hour - 9) / 9)) : 1; // a 9:00 to 18:00 day
   const wdElapsed = Math.max(0, wdDone - (work(today) ? 1 - part : 0));
-  return { today, mStart, mEnd, wStart, pmStart, pmEnd, pmSame, wdTotal, wdDone, wdLeft, wdElapsed, expected: wdTotal ? wdElapsed / wdTotal : 0, from: addD(pmStart, -1) };
+  return { today, mStart, mEnd, wStart, pmStart, pmEnd, pmSame, wdTotal, wdDone, wdLeft, wdElapsed, expected: wdTotal ? wdElapsed / wdTotal : 0, from: addD(pmStart, -1), past };
 }
 
 /** Pure: everything on the page from plain rows, so it can be tested without Odoo. */
@@ -54,6 +56,8 @@ export function analyse({ cal, orders, quotes, invoices, targets, who, invWho, h
     return R.get(name);
   };
   for (const t of targets.keys()) rep(t);
+  const recent = new Set(history.filter((h) => h.day >= addD(cal.today, -90) && h.day <= cal.today).map((h) => h.rep)); // sold in the last 90 days
+  for (const n of recent) rep(n);
   const firstSeen = new Map(); // distributor -> first order day in the history window (before this month)
   for (const h of history) { const k = h.rep + '|' + h.customer; if (h.day < cal.mStart && (!firstSeen.has(k) || h.day < firstSeen.get(k))) firstSeen.set(k, h.day); }
   const feed = [];
@@ -112,7 +116,8 @@ export function analyse({ cal, orders, quotes, invoices, targets, who, invWho, h
       idleDays: r.last ? Math.round((Date.parse(cal.today) - Date.parse(r.last.day)) / DAY) : null,
       curve, top: [...r.top.values()].sort((a, b) => b.sales - a.sales).slice(0, 5),
     };
-  }).filter((p) => p.target || p.month.orders || p.month.invoiced || p.open.quotes || p.prevSame.invoiced);
+  }).filter((p) => !SYSTEM.test(p.name) && (p.target || p.month.orders || p.month.invoiced || p.open.quotes || p.prevMonth.invoiced || recent.has(p.name)));
+  const system = [...R.values()].filter((r) => SYSTEM.test(r.name) && (r.month.orders || r.open.quotes)).map((r) => ({ name: r.name, orders: r.month.orders, sales: r.month.sales, quotes: r.open.quotes, quoteValue: r.open.quoteValue }));
 
   const sum = (f) => people.reduce((a, p) => a + n0(f(p)), 0);
   const team = {
@@ -125,7 +130,7 @@ export function analyse({ cal, orders, quotes, invoices, targets, who, invWho, h
   team.pct = team.target ? (team.invoiced / team.target) * 100 : null;
   team.vsPrev = team.prevSameInvoiced ? ((team.invoiced - team.prevSameInvoiced) / Math.abs(team.prevSameInvoiced)) * 100 : null;
   feed.sort((a, b) => b.ms - a.ms);
-  return { people, team, feed: feed.slice(0, 40) };
+  return { people, team, feed: feed.slice(0, 40), system };
 }
 
 /** Which order fields name the salesperson: Odoo's Salesperson, or a custom Sales Representative field (never an approval or status field). */
@@ -135,8 +140,8 @@ async function repFields(cfg) {
   return { fields: f.length ? f : ['user_id'], meta };
 }
 
-export async function buildLive(cfg, nowMs = Date.now()) {
-  const cal = calendar(nowMs), hFrom = addD(cal.mStart, -180);
+export async function buildLive(cfg, nowMs = Date.now(), past = false) {
+  const cal = calendar(nowMs, past), hFrom = addD(cal.mStart, -180);
   const { fields, meta } = await repFields(cfg);
   const of = ['name', 'partner_id', 'date_order', 'amount_untaxed', 'state', 'create_date', ...fields, ...(meta.untaxed_amount_to_invoice ? ['untaxed_amount_to_invoice'] : [])];
   const [hist, quotes, invs] = await Promise.all([
@@ -163,6 +168,6 @@ export async function buildLive(cfg, nowMs = Date.now()) {
   return { ...out, cal, asOf: nowMs, source: used.length ? 'Salesperson read from: ' + used.join(', ') + '.' : '' };
 }
 
-export function liveSections(cfg, { section }) {
-  return [section('live', 'Live sales tracker', 'live', () => buildLive(cfg))];
+export function liveSections(cfg, { section }, past) {
+  return [section('live', 'Live sales tracker', 'live', () => buildLive(cfg, Date.now(), past))];
 }
