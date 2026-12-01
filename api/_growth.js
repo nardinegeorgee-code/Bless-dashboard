@@ -174,7 +174,7 @@ export async function buildGrowth(cfg, today) {
   const T = dnum(today), start = iso(T - RULES.window), notes = [];
   let meta = {}; try { meta = await call(cfg, 'sale.order', 'fields_get', [], { attributes: ['string', 'type', 'relation'] }); } catch (err) { /* user_id below */ }
   // Same rule as the Salespeople tab: a field that names the real person wins over Odoo's Salesperson login.
-  const repFields = Object.entries(meta).filter(([k, f]) => ['many2one', 'char', 'selection'].includes(f.type) && f.relation !== 'crm.team' && (k === 'user_id' || /sales\s*-?\s*(person|rep|man|agent)/i.test(String(f.string)))).map(([k]) => k);
+  const repFields = Object.entries(meta).filter(([k, f]) => ['many2one', 'char', 'selection'].includes(f.type) && f.relation !== 'crm.team' && (k === 'user_id' || (/sales\s*-?\s*(person|rep|man|agent)/i.test(String(f.string)) && !/approv|status|state|stage|confirm|check/i.test(String(f.string))))).map(([k]) => k);
   if (!repFields.length) repFields.push('user_id');
   const lf = await fieldsOf(cfg, 'sale.order.line').catch(() => null), hasTI = !!(lf && lf.has('untaxed_amount_to_invoice'));
   const dom = [['state', 'in', ['sale', 'done']], ['date_order', '>=', start + ' 00:00:00']];
