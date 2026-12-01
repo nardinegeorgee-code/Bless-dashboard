@@ -146,7 +146,7 @@ function build(tab, cfg, ctx) {
 
   if (tab === 'growth') return growthSections(cfg, ctx, { section });
   if (tab === 'forecast') return forecastSections(cfg, ctx, { section, kindP });
-  if (tab === 'live') return liveSections(cfg, { section });
+  if (tab === 'live') return liveSections(cfg, { section }, ctx.lvm === 'prev');
   if (tab === 'brief') return briefSections(cfg, ctx, { section, tile, bd, COL, costsOf, daily, sum, pct, n0, dt, dtEnd });
 
   const products = () => once('products', async () => {
@@ -987,7 +987,7 @@ export default route(async (req, res) => {
   const month = per.to.slice(0, 7);
   const today = new Date().toISOString().slice(0, 10);
   // monthLabel is the name every card title uses; it now holds the label of whatever dates were chosen
-  const ctx = { month, monthLabel: per.label, compareText: per.compareText, s: per.from, e: per.to, ps: per.compare.from, pe: per.compare.to, today };
+  const ctx = { lvm: String(req.query.lvm || ''), month, monthLabel: per.label, compareText: per.compareText, s: per.from, e: per.to, ps: per.compare.from, pe: per.compare.to, today };
 
   let info = { version: '', company: '', currency: '' };
   const version = await odooVersion(cfg).catch(() => null);   // unreachable server: let the first real call explain
