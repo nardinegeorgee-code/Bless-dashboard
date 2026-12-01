@@ -1,5 +1,5 @@
 import { db, requireUser, HttpError } from './_lib.js';
-import { odooConfig, call, sr, nm } from './_odoo.js';
+import { odooConfig, call, sr, nm, nid } from './_odoo.js';
 
 /* Live map: salespeople share their position from the Hub app while it is open (working hours only).
    Only the Super Admin and the CEO see the map. Positions older than 90 days are deleted. */
@@ -113,6 +113,27 @@ async function ordersOf(odooName, day) {
   } catch (e) { return []; }
 }
 
+/* ---------- BLESS's own apps in Odoo 20 (bless_tracking, bless_field, bless_sales_app) ---------- */
+const odt = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+const ums = (v) => (v ? Date.parse(String(v).replace(' ', 'T') + 'Z') : null);
+let blessFlag = { at: 0, on: false };
+async function blessOn(cfg) {
+  if (Date.now() - blessFlag.at < 30 * 60000) return blessFlag.on;
+  let on = false; try { on = !!(await call(cfg, 'ir.model', 'search_count', [[['model', '=', 'bless.live.ping']]])); } catch (e) { on = false; }
+  blessFlag = { at: Date.now(), on }; return on;
+}
+async function odooLive(cfg, from) {
+  const safe = (p) => p.catch((e) => ({ error: String(e.message || e).slice(0, 200) }));
+  const [pings, cars, accounts, visits] = await Promise.all([
+    safe(sr(cfg, 'bless.live.ping', [['at', '>=', odt(from)]], ['user_id', 'at', 'lat', 'lng', 'accuracy', 'speed', 'app'], { limit: 20000, order: 'at asc' })),
+    safe(sr(cfg, 'bless.tracker', [['active', '=', true]], ['name', 'plate', 'driver_name', 'spare', 'lat', 'lng', 'speed', 'course', 'acc', 'acc_seconds', 'gps_at', 'heart_at', 'status', 'data_status', 'today_km', 'battery', 'platform_due'], { limit: 200 })),
+    safe(call(cfg, 'bless.app.account', 'search_read', [[['active', '=', true]]], { fields: ['user_id', 'name', 'role', 'last_login'], limit: 500, context: { active_test: false } })),
+    safe(sr(cfg, 'bless.visit', [['date', '>=', odt(from)], ['state', 'in', ['in_progress', 'done', 'planned']]], ['user_id', 'state', 'date', 'date_end', 'partner_id', 'outcome', 'order_amount', 'duration_min', 'flagged', 'latitude', 'longitude'], { limit: 5000 })),
+  ]);
+  return { pings, cars, accounts, visits };
+}
+const ROLE_NAME = { rep: 'Sales rep', leader: 'Team leader', manager: 'Sales manager', ceo: 'CEO', driver: 'Driver', driver_manager: 'Drivers manager' };
+
 export async function trackApi(req, res) {
   await ensureTrack();
   const u = await requireUser(req), q = db(), what = String(req.query.lt);
@@ -160,12 +181,49 @@ export async function trackApi(req, res) {
       const open = d.stops.length && d.last && d.stops[d.stops.length - 1].to === d.last.at ? d.stops[d.stops.length - 1] : null;
       return { id: x.id, name: x.username, avatar: x.avatar, odooName: L.odoo_name || '', consent: !!L.consent_at, status, last, km: d.km, stops: d.stops.length, startedAt: d.first, here: open ? open.mins : null };
     });
+    const cfg = odooConfig(); let cars = [], odooNote = '';
+    if (!cfg.missing.length && await blessOn(cfg)) {
+      const o = await odooLive(cfg, a);
+      if (o.pings.error) odooNote = 'Could not read the phones from Odoo: ' + o.pings.error + ' The Odoo user of the Hub needs the «Live map viewer» right.';
+      const P = new Map(); for (const g of Array.isArray(o.pings) ? o.pings : []) { const k = nid(g.user_id); if (!k) continue; if (!P.has(k)) P.set(k, { name: nm(g.user_id), app: g.app, pts: [] }); const x = P.get(k); x.app = g.app || x.app; x.pts.push({ at: ums(g.at), lat: g.lat, lng: g.lng, acc: g.accuracy, speed: (Number(g.speed) || 0) / 3.6 }); }
+      const VV = new Map(); for (const v of Array.isArray(o.visits) ? o.visits : []) { const k = nid(v.user_id); if (!k) continue; if (!VV.has(k)) VV.set(k, []); VV.get(k).push(v); }
+      const roster = new Map(); for (const ac of Array.isArray(o.accounts) ? o.accounts : []) { const k = nid(ac.user_id); if (k) roster.set(k, { name: ac.name || nm(ac.user_id), role: ac.role, lastLogin: ums(ac.last_login) }); }
+      for (const k of P.keys()) if (!roster.has(k)) roster.set(k, { name: P.get(k).name, role: P.get(k).app === 'driver' ? 'driver' : 'rep' });
+      for (const [k, r] of roster) {
+        const d = analyseDay((P.get(k) || {}).pts || []), last = d.last, vs = VV.get(k) || [];
+        const recent = d.points.filter((p) => p.at > now - 5 * 60000), moved = recent.length > 1 ? dist(recent[0], recent[recent.length - 1]) : 0, ago = last ? now - last.at : null;
+        const onVisit = vs.find((v) => v.state === 'in_progress');
+        const status = !last ? 'never' : ago > 10 * 60000 ? 'seen' : onVisit ? 'visit' : moved > 150 || (last.speed || 0) > 2 ? 'moving' : 'still';
+        people.push({ id: 'o' + k, odoo: true, name: r.name, role: ROLE_NAME[r.role] || '', roleKey: r.role || '', status, last, km: d.km, stops: d.stops.length, startedAt: d.first, lastLogin: r.lastLogin || null,
+          visits: { done: vs.filter((v) => v.state === 'done').length, planned: vs.filter((v) => v.state === 'planned').length, ordered: vs.filter((v) => v.state === 'done' && v.outcome === 'order').length, now: onVisit ? nm(onVisit.partner_id) : '' } });
+      }
+      cars = (Array.isArray(o.cars) ? o.cars : []).map((c) => ({ id: 'c' + c.id, name: c.name, plate: c.plate || '', driver: c.driver_name || '', spare: !!c.spare, lat: c.lat, lng: c.lng, speed: Number(c.speed) || 0, course: c.course || 0, acc: c.acc || '', accFor: c.acc_seconds || 0, gpsAt: ums(c.gps_at), heartAt: ums(c.heart_at), status: c.status || 'no_data', km: Number(c.today_km) || 0, battery: c.battery, expired: String(c.data_status) === '3' }));
+      // A Hub-only person whose Odoo name is already on the list from the app is shown once.
+      const onames = new Set(people.filter((p) => p.odoo).map((p) => p.name));
+      for (let i = people.length - 1; i >= 0; i--) if (!people[i].odoo && people[i].status === 'never' && (onames.has(people[i].odooName) || onames.has(people[i].name))) people.splice(i, 1);
+    }
     const names = await odooNames(), linked = new Set(people.map((p) => p.odooName).filter(Boolean)), hubNames = new Set(people.map((p) => p.name.toLowerCase()));
-    const missing = names.filter((n) => !linked.has(n) && !hubNames.has(n.toLowerCase()) && !/shared login|desk|no salesperson/i.test(n));
+    const missing = names.filter((n) => !linked.has(n) && !hubNames.has(n.toLowerCase()) && !people.some((p) => p.odoo && p.name === n) && !/shared login|desk|no salesperson/i.test(n));
     const others = (await q`SELECT id, username, role FROM users`).filter((x) => !tracked(x) && !['super_admin', 'ceo'].includes(x.role)).map((x) => ({ id: x.id, name: x.username, role: x.role }));
-    return res.json({ people, today, hours: TRACK_HOURS, asOf: now, odooNames: u.role === 'super_admin' ? names : [], missing, others: u.role === 'super_admin' ? others : [] });
+    return res.json({ people, cars, odooNote, today, hours: TRACK_HOURS, asOf: now, odooNames: u.role === 'super_admin' ? names : [], missing, others: u.role === 'super_admin' ? others : [] });
   }
 
+  if (what === 'day' && /^o\d+$/.test(String(req.query.user || ''))) {
+    const uid = Number(String(req.query.user).slice(1)), day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date)) ? String(req.query.date) : today, cfg = odooConfig();
+    const [a, b] = dayRange(day);
+    const [pings, visits, orders] = await Promise.all([
+      sr(cfg, 'bless.live.ping', [['user_id', '=', uid], ['at', '>=', odt(a)], ['at', '<', odt(b)]], ['at', 'lat', 'lng', 'accuracy', 'speed', 'user_id'], { limit: 20000, order: 'at asc' }).catch(() => []),
+      sr(cfg, 'bless.visit', [['user_id', '=', uid], ['date', '>=', odt(a)], ['date', '<', odt(b)], ['state', '!=', 'cancelled']], ['state', 'date', 'date_end', 'partner_id', 'outcome', 'order_id', 'order_amount', 'duration_min', 'flagged', 'latitude', 'longitude', 'distance_m', 'reason_id', 'partner_class', 'kind'], { limit: 500, order: 'date asc' }).catch(() => []),
+      sr(cfg, 'sale.order', [['user_id', '=', uid], ['date_order', '>=', odt(a)], ['date_order', '<', odt(b)], ['state', 'in', ['sale', 'done']]], ['name', 'partner_id', 'amount_untaxed', 'date_order', 'bless_order_lat', 'bless_order_lng'], { app: 'Sales', limit: 500 }).catch(() => []),
+    ]);
+    const d = analyseDay(pings.map((g) => ({ at: ums(g.at), lat: g.lat, lng: g.lng, acc: g.accuracy, speed: (Number(g.speed) || 0) / 3.6 })));
+    const name = pings[0] ? nm(pings[0].user_id) : '';
+    const stops = visits.filter((v) => v.latitude || v.longitude).map((v) => ({ lat: v.latitude, lng: v.longitude, from: ums(v.date), to: ums(v.date_end) || ums(v.date), mins: v.duration_min || 0, state: v.state, flagged: !!v.flagged, far: v.distance_m > 150 ? Math.round(v.distance_m) : 0, cls: v.partner_class || '', reason: nm(v.reason_id), customer: { name: nm(v.partner_id), city: '' }, orders: v.order_id ? [{ name: nm(v.order_id), amount: v.order_amount, customer: nm(v.partner_id) }] : [] }));
+    const notPlaced = visits.filter((v) => !(v.latitude || v.longitude)).map((v) => ({ customer: nm(v.partner_id), state: v.state, at: ums(v.date) }));
+    const step = Math.max(1, Math.ceil(d.points.length / 1500));
+    return res.json({ id: req.query.user, name, odooName: name, day, km: d.km, first: d.first, last: d.last, path: d.points.filter((p, i) => i % step === 0 || i === d.points.length - 1).map((p) => [Math.round(p.lat * 1e5) / 1e5, Math.round(p.lng * 1e5) / 1e5, p.at]), stops, visitsMode: true, notPlaced,
+      orders: orders.map((o) => ({ name: o.name, customer: nm(o.partner_id), amount: o.amount_untaxed, at: ums(o.date_order), lat: o.bless_order_lat || null, lng: o.bless_order_lng || null })), customersWithPlace: 1 });
+  }
   if (what === 'day') {
     const id = String(req.query.user || ''), day = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date)) ? String(req.query.date) : today;
     const x = users.find((y) => y.id === id); if (!x) throw new HttpError(404, 'That person is not tracked.');
