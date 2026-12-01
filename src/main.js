@@ -787,7 +787,7 @@ const PR_ODOO=[
   ['brief','Executive brief','Management report',[['brief','Executive brief','Health score, priorities, growth, cash and the statements in one report']]],
   ['supply','Supply','Buying and stock',[['suppliers','Suppliers','Who you buy from, how much and price changes'],['raw','Raw materials','Raw material stock and use'],['packaging','Packaging','Packaging stock and use'],['finished','Finished goods','Finished product stock and cover'],['inventory','All stock','Every product in stock with value']]],
   ['sales','Sales','Customers and team',[['live','Live tracker','Today and this month for each salesperson, against target'],['sales','Sales','Sales, top products and top customers'],['distributors','Distributors','Each distributor\'s orders and trend'],['people','Salespeople','Each salesperson\'s results and targets']]],
-  ['field','BLESS field','Field force from BLESS\'s Odoo',[['org','Channels & teams','Sales by channel, manager, team and rep, with targets and new clients'],['visits','Visits','Visits made against target, strike rate, shelf checks, out-of-stock items, coaching'],['customers','Customers & zones','Zones, pinned shops, overdue visits, customer types'],['delivery','Delivery & cars','Car runs, failed deliveries, collections, packing queue, trackers'],['deals','Discounts & bonus','Discount bands, monthly levels and customers\' bonus'],['quality','Cancels, returns & checks','Cancellations, returns, rejected orders and suspicious GPS'],['online','Online','Shopify, noon (orders, fees, stock), ABC Cargo statements'],['app','Sales app','Who uses the sales and driver apps, work the phones sent'],['gifts','Gifts & samples','Gift budgets, requests and marketing materials'],['make','Production & stock count','Production plan batches, stocktake and warehouse differences'],['eta','E-invoicing (ETA)','Sales and VAT at the tax authority against Odoo']]],
+  ['field','BLESS field','Field force from BLESS\'s Odoo',[['plan','Targets & plan','Suggested and edited monthly and yearly targets, and each person\'s plan to reach them'],['org','Channels & teams','Sales by channel, manager, team and rep, with targets and new clients'],['visits','Visits','Visits made against target, strike rate, shelf checks, out-of-stock items, coaching'],['customers','Customers & zones','Zones, pinned shops, overdue visits, customer types'],['delivery','Delivery & cars','Car runs, failed deliveries, collections, packing queue, trackers'],['deals','Discounts & bonus','Discount bands, monthly levels and customers\' bonus'],['quality','Cancels, returns & checks','Cancellations, returns, rejected orders and suspicious GPS'],['online','Online','Shopify, noon (orders, fees, stock), ABC Cargo statements'],['app','Sales app','Who uses the sales and driver apps, work the phones sent'],['gifts','Gifts & samples','Gift budgets, requests and marketing materials'],['make','Production & stock count','Production plan batches, stocktake and warehouse differences'],['eta','E-invoicing (ETA)','Sales and VAT at the tax authority against Odoo']]],
   ['finance','Finance','Money and statements',[['profit','Cost & profit','Margins by product and customer'],['in','Money in','Customer invoices and what is owed'],['out','Money out','Supplier bills and payments'],['trial','Trial balance','Every account\'s balance'],['pnl','Profit & loss','Income statement'],['balance','Balance sheet','Assets, debts and equity']]],
   ['team','Team','People',[['hr','Employees','Staff list from Odoo']]],
 ];
@@ -2746,7 +2746,7 @@ function anReps(sec){
   return `${sec.source?`<p class="muted" style="font-size:.85rem">${esc(sec.source)}</p>`:''}${stale}<div class="sp-open sp-open-top"><b>Full analysis page:</b>${sec.people.filter(x=>!x.orphan).map(x=>`<button type="button" class="btn primary" data-act="rep-open" data-rep="${esc(x.name)}">${esc(x.name)} →</button>`).join('')}</div><h3 class="sub">Everyone</h3>${team}<h3 class="sub" style="margin-top:22px">Each salesperson</h3><p class="muted" style="font-size:.85rem">Click any line to see the detail behind it.</p>${sec.people.map(one).join('')}`;
 }
 /* ---------- Odoo ---------- */
-const OD_GROUPS=[['brief','Executive brief',[['brief','Executive brief']]],['supply','Supply',[['suppliers','Suppliers'],['raw','Raw materials'],['packaging','Packaging'],['finished','Finished goods'],['inventory','All stock'],['forecast','Order forecast']]],['sales','Sales',[['live','Live tracker'],['sales','Sales'],['distributors','Distributors'],['people','Salespeople'],['growth','Growth radar']]],['field','BLESS field',[['org','Channels & teams'],['visits','Visits'],['customers','Customers & zones'],['delivery','Delivery & cars'],['deals','Discounts & bonus'],['quality','Cancels, returns & checks'],['online','Online'],['app','Sales app'],['gifts','Gifts & samples'],['make','Production & stock count'],['eta','E-invoicing (ETA)']]],['finance','Finance',[['profit','Cost & profit'],['in','Money in'],['out','Money out'],['trial','Trial balance'],['pnl','Profit & loss'],['balance','Balance sheet']]],['team','Team',[['hr','Employees']]]];
+const OD_GROUPS=[['brief','Executive brief',[['brief','Executive brief']]],['supply','Supply',[['suppliers','Suppliers'],['raw','Raw materials'],['packaging','Packaging'],['finished','Finished goods'],['inventory','All stock'],['forecast','Order forecast']]],['sales','Sales',[['live','Live tracker'],['sales','Sales'],['distributors','Distributors'],['people','Salespeople'],['growth','Growth radar']]],['field','BLESS field',[['plan','Targets & plan'],['org','Channels & teams'],['visits','Visits'],['customers','Customers & zones'],['delivery','Delivery & cars'],['deals','Discounts & bonus'],['quality','Cancels, returns & checks'],['online','Online'],['app','Sales app'],['gifts','Gifts & samples'],['make','Production & stock count'],['eta','E-invoicing (ETA)']]],['finance','Finance',[['profit','Cost & profit'],['in','Money in'],['out','Money out'],['trial','Trial balance'],['pnl','Profit & loss'],['balance','Balance sheet']]],['team','Team',[['hr','Employees']]]];
 /* The Growth radar is for the Super Admin only: everyone else does not get the tab. */
 const OD_ADMIN=new Set(['growth']);
 const OD_CEO=new Set(['forecast']); // Super Admin and CEO only
@@ -2757,7 +2757,7 @@ S.od={tab:'brief',month:'',cache:{},loading:false,err:'',data:null};
 async function loadOdoo(_m,refresh){
   const od=S.od;
   if((OD_ADMIN.has(od.tab)||(OD_CEO.has(od.tab)&&!isCeo())||!odTabOk(od.tab))&&!isAdmin()){const f=odGroups()[0];od.tab=f?f[2][0][0]:'brief'}
-  const pq=OD_ADMIN.has(od.tab)||OD_CEO.has(od.tab)||od.tab==='live'?[S.lv&&S.lv.m==='prev'?'lvm=prev':'',S.lv&&S.lv.x==='sales'?'lvx=sales':''].filter(Boolean).join('&'):perQuery(),key=od.tab+'|'+pq;
+  const pq=OD_ADMIN.has(od.tab)||OD_CEO.has(od.tab)||od.tab==='plan'?'':od.tab==='live'?[S.lv&&S.lv.m==='prev'?'lvm=prev':'',S.lv&&S.lv.x==='sales'?'lvx=sales':''].filter(Boolean).join('&'):perQuery(),key=od.tab+'|'+pq;
   if(!refresh&&od.cache[key]){od.data=od.cache[key];od.loading=false;renderOdoo();return}
   const want=od.tab; // the tab this request is for: a slow answer must not replace a tab opened after it
   od.loading=true;od.err='';renderOdoo();
@@ -2781,6 +2781,7 @@ function renderOdoo(){
   if(!d||d.tab!==od.tab){L.innerHTML=tabs+(od.err?`<div class="empty"><b>Could not reach Odoo</b><span>${esc(od.err)}</span><button class="btn" data-act="od-refresh">Try again</button></div>`:empty('Loading…','Asking Odoo for the numbers. This can take a few seconds.'));return}
   if(d.configured===false){L.innerHTML=tabs+odooSetup(d.missing);return}
   if(d.tab==='growth'){const gs=d.sections.find(x=>x.kind==='growth'),y0=window.scrollY;L.innerHTML=tabs+(od.err?`<div class="panel" style="border-color:var(--danger)"><b style="color:var(--danger)">Problem</b><p class="body-text">${esc(od.err)}</p></div>`:'')+(gs?growthPage(gs):empty('Nothing to show','The report came back empty.'))+`<p><button class="btn sm" data-act="od-refresh" ${od.loading?'disabled':''}>${od.loading?'Loading…':'Refresh from Odoo'}</button></p>`;window.scrollTo(0,y0);return}
+  if(d.tab==='plan'){const gs=d.sections.find(x=>x.kind==='plan'),y0=window.scrollY;L.innerHTML=tabs+(gs&&gs.error?`<div class="empty"><b>Could not build the plan</b><span>${esc(gs.error)}</span><button class="btn" data-act="od-refresh">Try again</button></div>`:gs?planPage(gs):empty('Nothing to show',''));window.scrollTo(0,y0);return}
   if(d.tab==='live'){const gs=d.sections.find(x=>x.kind==='live'),y0=window.scrollY;L.innerHTML=tabs+(gs&&gs.error?`<div class="empty"><b>Could not build the live tracker</b><span>${esc(gs.error)}</span><button class="btn" data-act="od-refresh">Try again</button></div>`:gs?livePage(gs):empty('Nothing to show','The tracker came back empty.'));window.scrollTo(0,y0);return}
   if(d.tab==='forecast'){const gs=d.sections.find(x=>x.kind==='forecast'),y0=window.scrollY;L.innerHTML=tabs+(od.err?`<div class="panel" style="border-color:var(--danger)"><b style="color:var(--danger)">Problem</b><p class="body-text">${esc(od.err)}</p></div>`:'')+(gs?forecastPage(gs):empty('Nothing to show','The report came back empty.'))+`<p><button class="btn sm" data-act="od-refresh" ${od.loading?'disabled':''}>${od.loading?'Loading…':'Refresh from Odoo'}</button></p>`;window.scrollTo(0,y0);return}
   if(od.tab==='people'&&od.rep){
@@ -3112,6 +3113,12 @@ document.addEventListener('click',async e=>{
   else if(a==='mp-back'){S.mp.sel='';S.mp.day=null;mpRender();mpDraw()}
   else if(a==='mp-stop'){const st=S.mp.day&&S.mp.day.stops[+b.dataset.i];if(st&&S.mp.map)S.mp.map.setView([st.lat,st.lng],16)}
   else if(a==='lv-open'){const k=b.dataset.rep;S.lv.open.has(k)?S.lv.open.delete(k):S.lv.open.add(k);renderOdoo()}
+  else if(a==='pl-growth'){S.pl.g=+b.dataset.g;renderOdoo()}
+  else if(a==='pl-open'){const k=b.dataset.rep;S.pl.open.has(k)?S.pl.open.delete(k):S.pl.open.add(k);renderOdoo()}
+  else if(a==='pl-acts'){const k=b.dataset.rep;S.pl.acts.has(k)?S.pl.acts.delete(k):S.pl.acts.add(k);renderOdoo()}
+  else if(a==='pl-suggest')plSuggest(b.dataset.rep);
+  else if(a==='pl-save')plSave(b.dataset.rep,b);
+  else if(a==='pl-send')plSend(b.dataset.rep);
   else if(a==='lv-month'){S.lv.m=b.dataset.m;loadOdoo()}
   else if(a==='lv-meas'){S.lv.x=b.dataset.x;loadOdoo()}
   else if(a==='lv-sort'){S.lv.sort=b.dataset.s;renderOdoo()}
@@ -4341,3 +4348,63 @@ function mpDrawDay(fit){
   const e=line[line.length-1];L.circleMarker(e,{radius:8,color:'#fff',weight:3,fillColor:'#B9577D',fillOpacity:1}).bindTooltip('Last '+mpT(d.last.at)).addTo(S.mp.layer);
   if(fit)S.mp.map.fitBounds(all,{padding:[40,40],maxZoom:16});
 }
+
+/* ---------- Targets & plan (Odoo › BLESS field) ---------- */
+S.pl={g:10,open:new Set(),acts:new Set()};
+const plSec=()=>((S.od.data&&S.od.data.sections)||[]).find(x=>x.kind==='plan');
+const plR=v=>v>=100000?Math.round(v/5000)*5000:Math.round(v/1000)*1000;
+const plSug=(sec,p,m)=>plR(p.base*(sec.season[m]||1)*(1+S.pl.g/100));
+const plMon=m=>new Date(m+'-15T12:00:00Z').toLocaleDateString('en-GB',{month:'short',year:'2-digit',timeZone:'UTC'});
+const PL_KIND={level:['Reach the level','#B9577D'],band:['Move up a band','#7A2F64'],usual:['Usual order missing','#3E7BD6'],winback:['Win back','#D9962B'],new:['First order','#1F9D74']};
+function plRow(sec,p){
+  const ad=isAdmin(),m0=sec.curM,sugM=plSug(sec,p,m0),sugY=sec.months.reduce((a,m)=>a+plSug(sec,p,m),0),mine=p.plan||{},myM=mine[m0],myY=sec.months.every(m=>mine[m]!=null)?sec.months.reduce((a,m)=>a+(+mine[m]||0),0):null,od=p.odoo[m0],open=S.pl.open.has(p.name),ce=CSS.escape?CSS.escape(p.name):p.name;
+  const inp=(m,v,ph)=>ad?`<input class="input pl-in" type="number" min="0" step="1000" data-pl="${esc(p.name)}" data-m="${m}" value="${v!=null?v:''}" placeholder="${ph}">`:`<b>${v!=null?esc(lvS(v)):'–'}</b>`;
+  const spark=`<span class="pl-spark" title="Last 12 months">${p.history.map(h=>{const mx=Math.max(1,...p.history.map(x=>x.v));return `<i style="height:${Math.max(2,h.v/mx*26)}px" title="${esc(plMon(h.m))}: ${esc(lvS(h.v))}"></i>`}).join('')}</span>`;
+  return `<div class="pl-row${open?' open':''}">
+   <div class="pl-who"><span class="lv-av" style="--h:${lvHue(p.name)}">${esc(lvIni(p.name))}</span><div><b>${esc(p.name)}</b><small class="muted">${esc(lvS(p.base))} a month lately · ${esc(lvS(p.last12))} in 12 months · ${p.customers} customers</small></div>${spark}</div>
+   <div class="pl-cell"><span>This month (${esc(plMon(m0))})</span><div class="pl-pair"><em title="Suggested">Suggested <b>${esc(lvS(sugM))}</b></em>${od?`<em title="BLESS's target in Odoo">Odoo <b>${esc(lvS(od))}</b></em>`:''}</div>${inp(m0,myM,sugM)}</div>
+   <div class="pl-cell"><span>Year (${esc(plMon(sec.months[0]))}–${esc(plMon(sec.months[11]))})</span><div class="pl-pair"><em>Suggested <b>${esc(lvS(sugY))}</b></em></div>${ad?`<input class="input pl-in" type="number" min="0" step="10000" data-ply="${esc(p.name)}" value="${myY!=null?myY:''}" placeholder="${sugY}" title="Type a year: it is spread over the months like the suggestion">`:`<b>${myY!=null?esc(lvS(myY)):'–'}</b>`}</div>
+   <div class="pl-btns">${ad?`<button class="btn sm ghost" data-act="pl-suggest" data-rep="${esc(p.name)}" title="Fill every month with the suggestion">Use suggestions</button><button class="btn sm primary" data-act="pl-save" data-rep="${esc(p.name)}">Save</button>`:''}<button class="btn sm ghost" data-act="pl-open" data-rep="${esc(p.name)}">${open?'Hide months ▴':'Each month ▾'}</button></div>
+   ${open?`<div class="pl-months">${sec.months.map(m=>`<label><span>${esc(plMon(m))}${(sec.season[m]||1)!==1?` <small class="muted">×${(sec.season[m]).toFixed(2)}</small>`:''}</span>${inp(m,mine[m],plSug(sec,p,m))}${p.odoo[m]?`<small class="muted">Odoo ${esc(lvS(p.odoo[m]))}</small>`:''}</label>`).join('')}</div>`:''}
+  </div>`;
+}
+function plCard(sec,p){
+  const t=p.plan[sec.curM]??p.odoo[sec.curM]??plSug(sec,p,sec.curM),src=p.plan[sec.curM]!=null?'your target':p.odoo[sec.curM]!=null?'Odoo target':'suggested';
+  const gap=Math.max(0,t-p.soFar),pct=t?Math.min(100,p.soFar/t*100):0,more=S.pl.acts.has(p.name),list=p.actions.slice(0,more?25:6);
+  const cover=gap?Math.min(999,Math.round((p.actions.reduce((a,x)=>a+x.value,0))/gap*100)):null,paceOk=p.pace>=t;
+  let cum=0;
+  return `<article class="pl-card"><div class="pl-ch"><span class="lv-av" style="--h:${lvHue(p.name)}">${esc(lvIni(p.name))}</span><div><b>${esc(p.name)}</b><small class="muted">Target ${esc(lvS(t))} (${src}) · ${esc(lvS(p.soFar))} sold so far · ${sec.wdLeft} working days left</small></div><button class="btn sm ghost" data-act="pl-send" data-rep="${esc(p.name)}">Send as instruction</button></div>
+  <div class="pl-bar"><i style="width:${pct}%"></i></div>
+  <div class="lv-kvs"><div class="lv-kv"><span>Still to sell</span><b>${esc(lvS(gap))}</b><small>${sec.wdLeft?esc(lvS(gap/sec.wdLeft))+' a working day':''}</small></div><div class="lv-kv"><span>At the usual pace</span><b>${esc(lvS(p.pace))}</b><small style="color:${paceOk?'#1F9D74':'#D64545'}">${paceOk?'reaches the target':Math.round(p.pace/t*100)+'% of target'}</small></div><div class="lv-kv"><span>With this plan</span><b>${esc(lvS(p.stretch))}</b><small>${Math.round(p.stretch/t*100)}% of target</small></div><div class="lv-kv"><span>Actions found</span><b>${p.actions.length}</b><small>${cover===null?'target reached':cover>=100?'enough to close the gap':'worth '+cover+'% of what is left'}</small></div></div>
+  ${list.length?`<ol class="pl-acts">${list.map(a=>{cum+=a.value;const k=PL_KIND[a.kind];return `<li style="--c:${k[1]}"><span class="pl-k">${k[0]}</span><div class="pl-a"><b>${esc(a.customer)}${a.cls?` <em class="mp-role">class ${esc(a.cls)}</em>`:''}${a.overdue?` <em class="lv-pill" style="--c:#D64545">visit overdue</em>`:''}</b><span>${esc(a.why)}</span><small>Ask for ${esc(a.ask)}</small></div><div class="pl-v"><b>+${esc(lvS(a.value))}</b>${gap?`<small>${cum>=gap?'gap covered ✓':Math.round(cum/gap*100)+'% of the gap'}</small>`:''}</div></li>`}).join('')}</ol>${p.actions.length>6?`<button class="lv-more" data-act="pl-acts" data-rep="${esc(p.name)}">${more?'Show fewer ▴':'Show all '+p.actions.length+' ▾'}</button>`:''}`:'<p class="muted">No clear actions found from the data. Check their customer list and visits.</p>'}
+  </article>`;
+}
+function planPage(sec){
+  const ps=sec.people,ad=isAdmin(),g=S.pl.g;
+  const tot=ps.reduce((a,p)=>a+(p.plan[sec.curM]??p.odoo[sec.curM]??plSug(sec,p,sec.curM)),0),so=ps.reduce((a,p)=>a+p.soFar,0);
+  return `<section class="lv-hero"><div class="lv-hgrid"><div><span class="eyebrow">Targets &amp; plan</span><h2>${esc(lvS(tot))} for ${esc(plMon(sec.curM))}</h2><p class="muted">${esc(lvS(so))} sold so far (confirmed orders before VAT, by salesperson) · day ${sec.wdDone} of ${sec.wdAll} working days</p><div class="lv-month"><i style="width:${Math.round(sec.wdDone/sec.wdAll*100)}%"></i></div></div>
+   <div class="pl-how"><b>How the suggestion is made</b><p>Each person's average of the last 3 complete months${sec.seasonKnown?' × the month\'s season (the same month last year against the year\'s average)':''} × growth. ${sec.seasonKnown?'':'There is less than a year of history in this Odoo, so no season adjustment yet.'}</p><div class="seg">${[0,5,10,15,20,30].map(x=>`<button class="segb${g===x?' on':''}" data-act="pl-growth" data-g="${x}">+${x}%</button>`).join('')}</div></div></div></section>
+  <section class="lv-panel"><div class="lv-bar2"><h3>1. Targets for the next 12 months</h3><span class="muted" style="font-size:.8rem">${ad?'Type a month or a year, then Save. Empty boxes use the suggestion.':'Only the Super Admin edits targets.'} BLESS's targets in Odoo are shown next to them and are not changed.</span></div>
+   <div class="pl-rows">${ps.map(p=>plRow(sec,p)).join('')||'<p class="muted">No salespeople with orders yet.</p>'}</div></section>
+  <section style="margin-top:18px"><div class="lv-bar2"><h3>2. How each person gets there this month</h3><span class="muted" style="font-size:.8rem">Ranked by what each action is worth before VAT. Bands and levels are BLESS's discount slabs in Odoo.</span></div>
+   <div class="pl-cards">${ps.filter(p=>p.actions.length||p.soFar||p.target).map(p=>plCard(sec,p)).join('')}</div>
+   <div class="lv-panel lv-how" style="margin-top:14px"><h3>What the actions mean</h3><ul>
+   <li><b>Reach the level</b>: the customer chose a monthly level in Odoo but has not reached it; reaching it earns their bonus.</li>
+   <li><b>Move up a band</b>: the customer buys close to the next discount band (with VAT, before discount). One bigger order, or that level for the month, gives them a better discount and you more sales.</li>
+   <li><b>Usual order missing</b>: a regular buyer (3 of the last 6 months) who has not ordered this month.</li>
+   <li><b>Win back</b>: bought before, nothing for 2 to 8 months. Counted at half their usual month.</li>
+   <li><b>First order</b>: a shop in their zone that never ordered. Counted at a third of a typical first order.</li></ul>
+   <p class="muted">Values are estimates to rank the work, not promises. Online orders (Shopify, noon) are left out.</p></div></section>`;
+}
+function plSuggest(rep){const sec=plSec(),p=sec&&sec.people.find(x=>x.name===rep);if(!p)return;sec.months.forEach(m=>{const i=document.querySelector(`[data-pl="${CSS.escape(rep)}"][data-m="${m}"]`);if(i)i.value=plSug(sec,p,m);p.plan[m]=plSug(sec,p,m)});const y=document.querySelector(`[data-ply="${CSS.escape(rep)}"]`);if(y)y.value=sec.months.reduce((a,m)=>a+plSug(sec,p,m),0);toast('Filled with the suggestion. Press Save to keep it.')}
+async function plSave(rep,btn){
+  const sec=plSec(),p=sec&&sec.people.find(x=>x.name===rep);if(!p)return;const months={};
+  sec.months.forEach(m=>{const i=document.querySelector(`[data-pl="${CSS.escape(rep)}"][data-m="${m}"]`);if(i)months[m]=i.value===''?null:+i.value;else if(p.plan[m]!=null)months[m]=p.plan[m]});
+  btn.disabled=true;try{await api('POST','/api/odoo',{action:'plan-save',rep,months});Object.entries(months).forEach(([m,v])=>{if(v==null)delete p.plan[m];else p.plan[m]=v});toast('Targets saved for '+rep);renderOdoo()}catch(e){toast(e.message||'Could not save')}btn.disabled=false;
+}
+function plSend(rep){
+  const sec=plSec(),p=sec&&sec.people.find(x=>x.name===rep);if(!p)return;const t=p.plan[sec.curM]??p.odoo[sec.curM]??plSug(sec,p,sec.curM);
+  const lines=p.actions.slice(0,10).map((a,i)=>`${i+1}. ${a.customer}${a.cls?' (class '+a.cls+')':''} — ${PL_KIND[a.kind][0]}: ${a.why} Ask for ${a.ask}. Worth about ${lvS(a.value)}.`).join('\n');
+  S.sendDraft={title:`Your plan for ${plMon(sec.curM)}: ${lvS(t)}`.slice(0,120),body:`Hi ${rep.split(' ')[0]},\n\nYour target this month is ${lvS(t)} (before VAT). You have sold ${lvS(p.soFar)} so far, so ${lvS(Math.max(0,t-p.soFar))} is left with ${sec.wdLeft} working days to go.\n\nWhere to find it:\n${lines}\n\nPlease reply with what you will do this week.`,priority:'high',days:3};go('send');
+}
+document.addEventListener('change',e=>{const y=e.target.closest&&e.target.closest('[data-ply]');if(!y)return;const sec=plSec(),rep=y.dataset.ply,p=sec&&sec.people.find(x=>x.name===rep);if(!p||y.value==='')return;const tot=+y.value,sug=sec.months.map(m=>plSug(sec,p,m)),sum=sug.reduce((a,v)=>a+v,0)||12;sec.months.forEach((m,i)=>{const v=plR(tot*(sum===12?1/12:sug[i]/sum));p.plan[m]=v;const inp=document.querySelector(`[data-pl="${CSS.escape(rep)}"][data-m="${m}"]`);if(inp)inp.value=v});if(!S.pl.open.has(rep)){S.pl.open.add(rep);renderOdoo()}toast('Spread over the months. Press Save to keep it.')});

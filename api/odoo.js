@@ -3,6 +3,7 @@ import { loadTargets, saveTarget, monthsIn, renameRepTarget } from './_targets.j
 import { loadNotes, saveNote, renameRepNotes } from './_notes.js';
 import { forecastSections, monthBuyers } from './_forecast.js';
 import { liveSections } from './_live.js';
+import { planSections, savePlan } from './_plan.js';
 import { blessSections, BLESS_TABS } from './_blessfield.js';
 import { odooConfig, odooVersion, call, sr, nm, nid, fieldsOf, needModel } from './_odoo.js';
 import { parsePeriod, monthPeriod, dayList } from './_period.js';
@@ -14,7 +15,7 @@ import { growthSections } from './_growth.js';
 
 const TZ = process.env.DASHBOARD_TZ || 'Africa/Cairo';
 
-const TABS = ['live', 'org', 'visits', 'customers', 'delivery', 'deals', 'quality', 'online', 'app', 'gifts', 'make', 'eta', 'brief', 'suppliers', 'raw', 'packaging', 'finished', 'inventory', 'sales', 'distributors', 'people', 'growth', 'forecast', 'profit', 'in', 'out', 'trial', 'pnl', 'balance', 'hr'];
+const TABS = ['live', 'plan', 'org', 'visits', 'customers', 'delivery', 'deals', 'quality', 'online', 'app', 'gifts', 'make', 'eta', 'brief', 'suppliers', 'raw', 'packaging', 'finished', 'inventory', 'sales', 'distributors', 'people', 'growth', 'forecast', 'profit', 'in', 'out', 'trial', 'pnl', 'balance', 'hr'];
 const pad = (n) => String(n).padStart(2, '0');
 const n0 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const pct = (a, b) => (b ? (a / b) * 100 : 0);
@@ -147,6 +148,7 @@ function build(tab, cfg, ctx) {
 
   if (tab === 'growth') return growthSections(cfg, ctx, { section });
   if (tab === 'forecast') return forecastSections(cfg, ctx, { section, kindP });
+  if (tab === 'plan') return planSections(cfg, { section });
   if (BLESS_TABS.includes(tab)) return blessSections(tab, cfg, ctx, { section, tile });
   if (tab === 'live') return liveSections(cfg, { section }, ctx.lvm === 'prev', ctx.lvx);
   if (tab === 'brief') return briefSections(cfg, ctx, { section, tile, bd, COL, costsOf, daily, sum, pct, n0, dt, dtEnd });
@@ -952,7 +954,8 @@ export default route(async (req, res) => {
   allow(req, ['GET', 'POST']);
   if (req.query.catalog) return catalog(req, res); // the product catalogue is open to the whole team
   if (req.method === 'POST') {
-    await requireAdmin(req);
+    const me = await requireAdmin(req);
+    if (req.body?.action === 'plan-save') { const rep = String(req.body.rep || '').trim().slice(0, 120); if (!rep) return res.status(400).json({ error: 'Pick a person.' }); const n = await savePlan(rep, req.body.months, me && me.username); return res.json({ ok: true, saved: n }); }
     if (req.body?.action === 'note') { await saveNote(req.body.key, req.body.note); return res.json({ ok: true }); }
     if (req.body?.action === 'rename-rep') {
       const from = String(req.body.from || '').trim(), to = String(req.body.to || '').trim();
