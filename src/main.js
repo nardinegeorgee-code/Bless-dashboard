@@ -783,7 +783,7 @@ function updateContent(){
 const PR_ODOO=[
   ['brief','Executive brief','Management report',[['brief','Executive brief','Health score, priorities, growth, cash and the statements in one report']]],
   ['supply','Supply','Buying and stock',[['suppliers','Suppliers','Who you buy from, how much and price changes'],['raw','Raw materials','Raw material stock and use'],['packaging','Packaging','Packaging stock and use'],['finished','Finished goods','Finished product stock and cover'],['inventory','All stock','Every product in stock with value']]],
-  ['sales','Sales','Customers and team',[['sales','Sales','Sales, top products and top customers'],['distributors','Distributors','Each distributor\'s orders and trend'],['people','Salespeople','Each salesperson\'s results and targets']]],
+  ['sales','Sales','Customers and team',[['live','Live tracker','Today and this month for each salesperson, against target'],['sales','Sales','Sales, top products and top customers'],['distributors','Distributors','Each distributor\'s orders and trend'],['people','Salespeople','Each salesperson\'s results and targets']]],
   ['finance','Finance','Money and statements',[['profit','Cost & profit','Margins by product and customer'],['in','Money in','Customer invoices and what is owed'],['out','Money out','Supplier bills and payments'],['trial','Trial balance','Every account\'s balance'],['pnl','Profit & loss','Income statement'],['balance','Balance sheet','Assets, debts and equity']]],
   ['team','Team','People',[['hr','Employees','Staff list from Odoo']]],
 ];
@@ -2742,7 +2742,7 @@ function anReps(sec){
   return `${sec.source?`<p class="muted" style="font-size:.85rem">${esc(sec.source)}</p>`:''}${stale}<div class="sp-open sp-open-top"><b>Full analysis page:</b>${sec.people.filter(x=>!x.orphan).map(x=>`<button type="button" class="btn primary" data-act="rep-open" data-rep="${esc(x.name)}">${esc(x.name)} →</button>`).join('')}</div><h3 class="sub">Everyone</h3>${team}<h3 class="sub" style="margin-top:22px">Each salesperson</h3><p class="muted" style="font-size:.85rem">Click any line to see the detail behind it.</p>${sec.people.map(one).join('')}`;
 }
 /* ---------- Odoo ---------- */
-const OD_GROUPS=[['brief','Executive brief',[['brief','Executive brief']]],['supply','Supply',[['suppliers','Suppliers'],['raw','Raw materials'],['packaging','Packaging'],['finished','Finished goods'],['inventory','All stock'],['forecast','Order forecast']]],['sales','Sales',[['sales','Sales'],['distributors','Distributors'],['people','Salespeople'],['growth','Growth radar']]],['finance','Finance',[['profit','Cost & profit'],['in','Money in'],['out','Money out'],['trial','Trial balance'],['pnl','Profit & loss'],['balance','Balance sheet']]],['team','Team',[['hr','Employees']]]];
+const OD_GROUPS=[['brief','Executive brief',[['brief','Executive brief']]],['supply','Supply',[['suppliers','Suppliers'],['raw','Raw materials'],['packaging','Packaging'],['finished','Finished goods'],['inventory','All stock'],['forecast','Order forecast']]],['sales','Sales',[['live','Live tracker'],['sales','Sales'],['distributors','Distributors'],['people','Salespeople'],['growth','Growth radar']]],['finance','Finance',[['profit','Cost & profit'],['in','Money in'],['out','Money out'],['trial','Trial balance'],['pnl','Profit & loss'],['balance','Balance sheet']]],['team','Team',[['hr','Employees']]]];
 /* The Growth radar is for the Super Admin only: everyone else does not get the tab. */
 const OD_ADMIN=new Set(['growth']);
 const OD_CEO=new Set(['forecast']); // Super Admin and CEO only
@@ -2753,7 +2753,7 @@ S.od={tab:'brief',month:'',cache:{},loading:false,err:'',data:null};
 async function loadOdoo(_m,refresh){
   const od=S.od;
   if((OD_ADMIN.has(od.tab)||(OD_CEO.has(od.tab)&&!isCeo())||!odTabOk(od.tab))&&!isAdmin()){const f=odGroups()[0];od.tab=f?f[2][0][0]:'brief'}
-  const pq=OD_ADMIN.has(od.tab)||OD_CEO.has(od.tab)?'':perQuery(),key=od.tab+'|'+pq;
+  const pq=OD_ADMIN.has(od.tab)||OD_CEO.has(od.tab)||od.tab==='live'?'':perQuery(),key=od.tab+'|'+pq;
   if(!refresh&&od.cache[key]){od.data=od.cache[key];od.loading=false;renderOdoo();return}
   const want=od.tab; // the tab this request is for: a slow answer must not replace a tab opened after it
   od.loading=true;od.err='';renderOdoo();
@@ -2777,6 +2777,7 @@ function renderOdoo(){
   if(!d||d.tab!==od.tab){L.innerHTML=tabs+(od.err?`<div class="empty"><b>Could not reach Odoo</b><span>${esc(od.err)}</span><button class="btn" data-act="od-refresh">Try again</button></div>`:empty('Loading…','Asking Odoo for the numbers. This can take a few seconds.'));return}
   if(d.configured===false){L.innerHTML=tabs+odooSetup(d.missing);return}
   if(d.tab==='growth'){const gs=d.sections.find(x=>x.kind==='growth'),y0=window.scrollY;L.innerHTML=tabs+(od.err?`<div class="panel" style="border-color:var(--danger)"><b style="color:var(--danger)">Problem</b><p class="body-text">${esc(od.err)}</p></div>`:'')+(gs?growthPage(gs):empty('Nothing to show','The report came back empty.'))+`<p><button class="btn sm" data-act="od-refresh" ${od.loading?'disabled':''}>${od.loading?'Loading…':'Refresh from Odoo'}</button></p>`;window.scrollTo(0,y0);return}
+  if(d.tab==='live'){const gs=d.sections.find(x=>x.kind==='live'),y0=window.scrollY;L.innerHTML=tabs+(gs&&gs.error?`<div class="empty"><b>Could not build the live tracker</b><span>${esc(gs.error)}</span><button class="btn" data-act="od-refresh">Try again</button></div>`:gs?livePage(gs):empty('Nothing to show','The tracker came back empty.'));window.scrollTo(0,y0);return}
   if(d.tab==='forecast'){const gs=d.sections.find(x=>x.kind==='forecast'),y0=window.scrollY;L.innerHTML=tabs+(od.err?`<div class="panel" style="border-color:var(--danger)"><b style="color:var(--danger)">Problem</b><p class="body-text">${esc(od.err)}</p></div>`:'')+(gs?forecastPage(gs):empty('Nothing to show','The report came back empty.'))+`<p><button class="btn sm" data-act="od-refresh" ${od.loading?'disabled':''}>${od.loading?'Loading…':'Refresh from Odoo'}</button></p>`;window.scrollTo(0,y0);return}
   if(od.tab==='people'&&od.rep){
     const sec=d.sections.find(x=>x.kind==='reps'),one=sec&&sec.people&&sec.people.find(x=>x.name===od.rep);
@@ -3100,6 +3101,9 @@ document.addEventListener('click',async e=>{
   else if(a==='rep-send'){const pp=((S.od.data&&S.od.data.sections)||[]).flatMap(x=>x.people||[]).find(x=>x.name===b.dataset.rep);if(pp){const g=pp.targetPct!==null&&pp.targetPct!==undefined;S.sendDraft={title:('Follow up: '+pp.name).slice(0,120),body:`Please review the numbers for ${pp.name}: ${fmtNum(pp.cur.orders)} orders, ${fmtNum(pp.distributors)} distributors${g?', '+Math.round(pp.targetPct)+'% of target':''}. Agree the next steps and report back.`,priority:'high',days:3};go('send')}}
   else if(a==='od-tab'){S.od.rep='';S.od.tab=b.dataset.tab;(S.od.last=S.od.last||{})[odGroup(S.od.tab)[0]]=S.od.tab;S.od.err='';loadOdoo()}
   else if(a==='od-refresh')loadOdoo(undefined,true);
+  else if(a==='lv-open'){const k=b.dataset.rep;S.lv.open.has(k)?S.lv.open.delete(k):S.lv.open.add(k);renderOdoo()}
+  else if(a==='lv-sort'){S.lv.sort=b.dataset.s;renderOdoo()}
+  else if(a==='lv-feed'){S.lv.feed=b.dataset.f;renderOdoo()}
   else if(a==='meta-tab'){S.meta.tab=b.dataset.tab;S.meta.err='';loadMeta()}
   else if(a==='meta-refresh')loadMeta(undefined,true);
   else if(a==='meta-toggle'){if(S.meta.busy||!arm(b))return;await metaWrite({action:'status',id:b.dataset.id,status:b.dataset.to},b.dataset.to==='PAUSED'?'Campaign paused':'Campaign resumed')}
@@ -4091,3 +4095,100 @@ function sheetOpen(){const Sh=$('#sheet');if(!Sh)return;Sh.innerHTML=sheetHTML()
 function sheetClose(){const Sh=$('#sheet');if(!Sh||Sh.hidden)return;Sh.classList.remove('on');document.body.classList.remove('sheet-on');setTimeout(()=>{if(!Sh.classList.contains('on'))Sh.hidden=true},260)}
 function pageIn(){const v=$('#view');if(!v)return;v.classList.remove('pg-in');void v.offsetWidth;v.classList.add('pg-in')}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')sheetClose()});
+
+/* ---------- Live sales tracker (Odoo > Sales > Live tracker) ---------- */
+S.lv={open:new Set(),sort:'pace',feed:'all',tick:0};
+const LV_ST={hit:['Target hit','#1F9D74'],ahead:['Ahead','#1F9D74'],track:['On track','#3E7BD6'],behind:['Behind','#D9962B'],risk:['At risk','#D64545'],none:['No target','#8A8F98']};
+const lvM=v=>v===null||v===undefined?'–':money(v);
+const lvS=v=>{if(v===null||v===undefined)return '–';const c=(S.od.data&&S.od.data.currency)||'';return (v<0?'−':'')+shortNum(Math.abs(v))+(c?' '+c:'')};
+const lvPct=v=>v===null||v===undefined?'–':Math.round(v)+'%';
+const lvAgo=ms=>{if(!ms)return 'no activity yet';const m=Math.round((Date.now()-ms)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.floor(m/60)+' h ago':Math.floor(m/1440)+' d ago'};
+const lvIni=n=>String(n||'?').replace(/\(.*?\)/g,'').trim().split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase()||'?';
+const lvHue=n=>{let h=0;for(const c of String(n))h=(h*31+c.charCodeAt(0))%360;return h};
+const lvDay=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
+function lvRing(p,size=92){
+  const pct=p.pct===null?0:Math.max(0,Math.min(130,p.pct)),r=size/2-8,c=2*Math.PI*r,col=LV_ST[p.status][1],exp=Math.max(0,Math.min(100,p.expPct));
+  const a=exp/100*2*Math.PI-Math.PI/2,mx=size/2+Math.cos(a)*r,my=size/2+Math.sin(a)*r;
+  return `<svg class="lv-ring" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true"><circle cx="${size/2}" cy="${size/2}" r="${r}" class="lv-rt"/><circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="${col}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(Math.min(pct,100)/100*c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${size/2} ${size/2})"/>${p.target?`<circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="4.5" class="lv-mk"/>`:''}<text x="50%" y="${p.target?'47%':'54%'}" text-anchor="middle" class="lv-rv">${p.target?lvPct(p.pct):lvS(p.month.invoiced)}</text>${p.target?`<text x="50%" y="66%" text-anchor="middle" class="lv-rl">of target</text>`:''}</svg>`;
+}
+/* cumulative invoiced this month against the straight line to target */
+function lvCurve(p,cal,W=560,H=150){
+  const cv=p.curve,n=cv.length,pad=26,top=Math.max(p.target||0,p.projected||0,...cv.map(x=>Math.max(x.invoiced||0,x.sales||0)))*1.08||1;
+  const X=i=>pad+(W-pad-6)*(i/(n-1||1)),Y=v=>H-18-(H-30)*(v/top);
+  let wd=0;const tot=cal.wdTotal||1,line=cv.map((x,i)=>{if(x.work)wd++;return `${X(i).toFixed(1)},${Y((p.target||0)*wd/tot).toFixed(1)}`}).join(' ');
+  const done=cv.filter(x=>x.invoiced!==null),path=done.map((x,i)=>`${i?'L':'M'}${X(i).toFixed(1)},${Y(x.invoiced).toFixed(1)}`).join(''),spath=done.map((x,i)=>`${i?'L':'M'}${X(i).toFixed(1)},${Y(x.sales).toFixed(1)}`).join('');
+  const last=done.length-1,proj=p.projected!==null&&last>=0?`<line x1="${X(last).toFixed(1)}" y1="${Y(done[last].invoiced).toFixed(1)}" x2="${X(n-1).toFixed(1)}" y2="${Y(p.projected).toFixed(1)}" class="lv-proj"/>`:'';
+  const col=LV_ST[p.status][1],off=cv.map((x,i)=>x.work?'':`<rect x="${(X(i)-(W-pad)/n/2).toFixed(1)}" y="8" width="${((W-pad)/n).toFixed(1)}" height="${H-26}" class="lv-off"/>`).join('');
+  const lbl=[0,Math.floor(n/2),n-1].map(i=>`<text x="${X(i).toFixed(1)}" y="${H-3}" text-anchor="${i?i===n-1?'end':'middle':'start'}" class="lv-ax">${+cv[i].day.slice(8)}</text>`).join('');
+  return `<svg class="lv-curve" viewBox="0 0 ${W} ${H}" role="img" aria-label="Invoiced so far this month against the target line">${off}${p.target?`<polyline points="${line}" class="lv-tl"/><text x="${W-6}" y="${(Y(p.target)-5).toFixed(1)}" text-anchor="end" class="lv-ax">target ${esc(lvS(p.target))}</text>`:''}<path d="${spath}" class="lv-sl"/>${proj}${last>=0?`<path d="${path}" fill="none" stroke="${col}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(last).toFixed(1)}" cy="${Y(done[last].invoiced).toFixed(1)}" r="4.5" fill="${col}"/>`:''}${lbl}</svg>`;
+}
+function lvSentence(p,cal){
+  const f=n=>esc(lvS(n));
+  if(!p.target)return `No monthly target set. Invoiced <b>${f(p.month.invoiced)}</b> so far${p.vsPrev!==null?`, ${p.vsPrev>=0?'up':'down'} ${Math.abs(Math.round(p.vsPrev))}% on the same point last month`:''}. Set a target on the Salespeople tab to see the pace.`;
+  if(p.status==='hit')return `<b>Target reached</b>: ${f(p.month.invoiced)} invoiced against ${f(p.target)}. Everything from here is extra.`;
+  const gap=(p.pct||0)-p.expPct,pj=p.projected!==null?` At this pace the month ends near <b>${f(p.projected)}</b> (${lvPct(p.projectedPct)} of target).`:'';
+  return `${p.status==='ahead'||p.status==='track'?'On pace':'Behind pace'}: <b>${lvPct(p.pct)}</b> of target invoiced with ${Math.round(p.expPct)}% of the working month gone (${gap>=0?'+':''}${Math.round(gap)} points).${pj}${p.perDay?` Needs <b>${f(p.perDay)} a working day</b> for the ${cal.wdLeft} day${cal.wdLeft===1?'':'s'} left.`:''}`;
+}
+function lvCard(p,cal){
+  const st=LV_ST[p.status],open=S.lv.open.has(p.name),idle=p.idleDays!==null&&p.idleDays>=3;
+  const vs=p.vsPrev===null?'':`<span class="lv-vs ${p.vsPrev>=0?'up':'down'}">${p.vsPrev>=0?'▲':'▼'} ${Math.abs(Math.round(p.vsPrev))}%<small> vs last month</small></span>`;
+  const kv=(l,v,s)=>`<div class="lv-kv"><span>${l}</span><b>${v}</b>${s?`<small>${s}</small>`:''}</div>`;
+  const det=open?`<div class="lv-det"><p class="lv-say">${lvSentence(p,cal)}</p>
+    <div class="lv-chart"><div class="lv-leg"><span><i style="background:${st[1]}"></i>Invoiced so far</span><span><i class="sl"></i>Ordered so far</span>${p.target?'<span><i class="tl"></i>Pace to target</span>':''}${p.projected!==null?'<span><i class="pj"></i>Where this pace ends</span>':''}</div>${lvCurve(p,cal)}</div>
+    <div class="lv-cols"><div><h4>Today</h4>${p.todayList.length?`<ul class="lv-list">${p.todayList.slice(0,8).map(o=>`<li><time>${esc(o.time)}</time><span>${esc(o.customer)}<small>${esc(o.name)}</small></span><b>${esc(lvS(o.amount))}</b></li>`).join('')}</ul>`:'<p class="muted">No confirmed orders yet today.</p>'}</div>
+    <div><h4>Top distributors this month</h4>${p.top.length?`<ul class="lv-list">${p.top.map(t=>`<li><span>${esc(t.name)}<small>${t.orders} order${t.orders===1?'':'s'}</small></span><b>${esc(lvS(t.sales))}</b></li>`).join('')}</ul>`:'<p class="muted">No orders this month yet.</p>'}</div>
+    <div><h4>This month</h4><ul class="lv-list">
+      <li><span>Ordered (before tax)</span><b>${esc(lvS(p.month.sales))}</b></li><li><span>Invoiced, net of credit notes</span><b>${esc(lvS(p.month.invoiced))}</b></li>
+      ${p.month.credit?`<li><span>Credit notes</span><b class="neg">−${esc(lvS(p.month.credit))}</b></li>`:''}
+      <li><span>Ordered, not invoiced yet</span><b>${esc(lvS(p.open.toInvoice))}</b></li><li><span>Average order</span><b>${esc(lvS(p.month.avgOrder))}</b></li>
+      <li><span>Days with orders</span><b>${p.month.activeDays} of ${cal.wdDone}</b></li>
+      ${p.month.newDistributors.length?`<li><span>New distributors</span><b>${p.month.newDistributors.length}</b></li><li class="lv-new">${p.month.newDistributors.slice(0,6).map(esc).join(' · ')}</li>`:''}
+      ${p.month.biggest?`<li><span>Biggest order</span><b>${esc(lvS(p.month.biggest.amount))}</b></li><li class="lv-new">${esc(p.month.biggest.customer)} · ${esc(lvDay(p.month.biggest.day))}</li>`:''}
+      <li><span>Same point last month</span><b>${esc(lvS(p.prevSame.invoiced))}</b></li><li><span>Whole of last month</span><b>${esc(lvS(p.prevMonth.invoiced))}</b></li></ul></div></div></div>`:'';
+  return `<article class="lv-card${open?' open':''}" style="--st:${st[1]}">
+  <button class="lv-top" data-act="lv-open" data-rep="${esc(p.name)}" aria-expanded="${open}">
+    <span class="lv-av" style="--h:${lvHue(p.name)}">${esc(lvIni(p.name))}</span>
+    <span class="lv-nm"><b>${esc(p.name)}</b><span class="lv-pill" style="--c:${st[1]}">${st[0]}</span>${idle?`<span class="lv-pill" style="--c:#D64545">No orders ${p.idleDays} days</span>`:''}<small>Last activity ${esc(lvAgo(p.last&&p.last.ms))}${p.last?` · ${esc(p.last.what)} for ${esc(p.last.customer)}`:''}</small></span>
+    ${lvRing(p)}
+  </button>
+  <div class="lv-bar" title="Invoiced against target; the line marks where they should be by now"><i style="width:${Math.min(100,p.pct||0)}%"></i>${p.target?`<em style="left:${Math.min(100,p.expPct)}%"></em>`:''}</div>
+  <div class="lv-kvs">${kv('Invoiced',esc(lvS(p.month.invoiced)),p.target?'of '+esc(lvS(p.target)):'no target')}${kv('Month-end pace',esc(lvS(p.projected)),p.projectedPct!==null?lvPct(p.projectedPct)+' of target':'')}${kv('Needed a day',p.perDay===null?'–':esc(lvS(p.perDay)),p.target?cal.wdLeft+' days left':'')}${kv('Today',esc(lvS(p.today.sales)),`${p.today.orders} order${p.today.orders===1?'':'s'}${p.today.quotes?' · '+p.today.quotes+' quote'+(p.today.quotes===1?'':'s'):''}`)}${kv('Open quotes',esc(lvS(p.open.quoteValue)),p.open.quotes+' waiting')}</div>
+  <div class="lv-foot">${vs}<span class="muted">${p.month.orders} orders · ${p.month.distributors} distributor${p.month.distributors===1?'':'s'} this month</span><button class="lv-more" data-act="lv-open" data-rep="${esc(p.name)}">${open?'Hide details':'Details'} ${open?'▴':'▾'}</button></div>
+  ${det}</article>`;
+}
+function livePage(sec){
+  const cal=sec.cal,t=sec.team,L=S.lv;
+  const order={hit:0,ahead:1,track:2,behind:3,risk:4,none:5};
+  const ps=sec.people.filter(p=>p.name!=='No salesperson').slice().sort(L.sort==='today'?(a,b)=>b.today.sales-a.today.sales:L.sort==='name'?(a,b)=>a.name.localeCompare(b.name):L.sort==='invoiced'?(a,b)=>b.month.invoiced-a.month.invoiced:(a,b)=>(b.pct===null?-1:b.pct)-(a.pct===null?-1:a.pct)||b.month.invoiced-a.month.invoiced);
+  const none=sec.people.find(p=>p.name==='No salesperson');
+  const cnt=k=>ps.filter(p=>p.status===k).length,gone=Math.round(cal.expected*100);
+  const upd=new Date(sec.asOf).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Africa/Cairo'});
+  const tile=(l,v,s,cls='')=>`<div class="lv-tile ${cls}"><span>${l}</span><b>${v}</b>${s?`<small>${s}</small>`:''}</div>`;
+  const teamRing=lvRing({pct:t.pct,expPct:cal.expected*100,status:t.target?(t.pct>=100?'hit':t.invoiced/(t.target*(cal.expected||1))>=0.95?'track':t.invoiced/(t.target*(cal.expected||1))>=0.8?'behind':'risk'):'none',target:t.target,month:{invoiced:t.invoiced}},120);
+  const board=ps.filter(p=>p.target).map(p=>`<li style="--st:${LV_ST[p.status][1]}"><span class="lv-bn">${esc(p.name)}</span><span class="lv-bb"><i style="width:${Math.min(100,(p.pct||0)/1.2)}%"></i><em style="left:${Math.min(100,p.expPct/1.2)}%"></em><em class="t" style="left:${100/1.2}%"></em></span><b>${lvPct(p.pct)}</b></li>`).join('');
+  const fd=sec.feed.filter(f=>L.feed==='all'||f.kind===L.feed);
+  const feed=fd.length?`<ol class="lv-feed">${fd.slice(0,25).map(f=>`<li class="${f.kind}"><time>${f.day===cal.today?esc(f.time):esc(lvDay(f.day).replace(/^\w+ /,''))}</time><span><b>${esc(f.rep)}</b> ${f.kind==='order'?'confirmed an order':'made a quotation'} for ${esc(f.customer)}<small>${esc(f.name)}</small></span><em>${esc(lvS(f.amount))}</em></li>`).join('')}</ol>`:'<p class="muted">Nothing yet this month.</p>';
+  return `<section class="lv-hero">
+    <div class="lv-live"><i></i>Live · updated ${esc(upd)} · refreshes every minute<button class="btn sm" data-act="od-refresh" ${S.od.loading?'disabled':''}>${S.od.loading?'Updating…':'Update now'}</button></div>
+    <div class="lv-hgrid"><div class="lv-hring">${teamRing}<div><span class="eyebrow">Team this month</span><h2>${esc(lvS(t.invoiced))} invoiced</h2><p class="muted">${t.target?`of ${esc(lvS(t.target))} target · `:''}${gone}% of the working month gone (day ${cal.wdDone} of ${cal.wdTotal})${t.vsPrev!==null?` · <span class="lv-vs ${t.vsPrev>=0?'up':'down'}">${t.vsPrev>=0?'▲':'▼'} ${Math.abs(Math.round(t.vsPrev))}% vs same point last month</span>`:''}</p>
+      <div class="lv-month"><i style="width:${gone}%"></i></div></div></div>
+    <div class="lv-tiles">${tile('Today',esc(lvS(t.todaySales)),`${t.todayOrders} orders · ${t.activeToday} of ${ps.length} people active`,'hot')}${tile('This week',esc(lvS(t.weekSales)),'ordered since Saturday')}${tile('Month-end pace',esc(lvS(t.projected)),t.target&&t.projected!==null?lvPct(t.projected/t.target*100)+' of team target':'if this pace holds')}${tile('Open quotations',esc(lvS(t.openQuoteValue)),t.openQuotes+' waiting to be confirmed')}${tile('To invoice',esc(lvS(t.toInvoice)),'ordered this month, not invoiced')}</div></div>
+    <div class="lv-chips">${['ahead','track','behind','risk','hit'].filter(k=>cnt(k)).map(k=>`<span class="lv-pill" style="--c:${LV_ST[k][1]}">${cnt(k)} ${LV_ST[k][0].toLowerCase()}</span>`).join('')}${cnt('none')?`<span class="lv-pill" style="--c:#8A8F98">${cnt('none')} without a target</span>`:''}</div>
+  </section>
+  <div class="lv-grid"><div class="lv-main">
+    <div class="lv-bar2"><h3>Each salesperson</h3><div class="seg">${[['pace','Target %'],['invoiced','Invoiced'],['today','Today'],['name','A–Z']].map(([k,l])=>`<button class="segb${L.sort===k?' on':''}" data-act="lv-sort" data-s="${k}">${l}</button>`).join('')}</div></div>
+    ${ps.length?ps.map(p=>lvCard(p,cal)).join(''):empty('No sales activity yet','Nobody has orders, invoices, quotations or a target this month.')}
+    ${none&&(none.month.orders||none.open.quotes)?`<p class="muted lv-note">${none.month.orders} order${none.month.orders===1?'':'s'} (${esc(lvS(none.month.sales))}) this month have no salesperson filled in on Odoo, so they are not in anyone's numbers.</p>`:''}
+  </div><aside class="lv-side">
+    ${board?`<section class="lv-panel"><h3>Race to target</h3><p class="muted">Bar = invoiced. Thin line = where they should be today. End mark = 100%.</p><ol class="lv-board">${board}</ol></section>`:''}
+    <section class="lv-panel"><div class="lv-bar2"><h3>Live activity</h3><div class="seg">${[['all','All'],['order','Orders'],['quote','Quotes']].map(([k,l])=>`<button class="segb${L.feed===k?' on':''}" data-act="lv-feed" data-f="${k}">${l}</button>`).join('')}</div></div>${feed}</section>
+    <section class="lv-panel lv-how"><h3>How to read this</h3><ul>
+      <li><b>Target %</b> is invoiced before VAT (posted invoices minus credit notes) against the monthly target, like the Salespeople tab.</li>
+      <li><b>On track</b> means within 5% of where they should be by now. The month counts working days only (Friday off); today counts as it goes.</li>
+      <li><b>Month-end pace</b> = invoiced so far ÷ working days gone × working days in the month.</li>
+      <li><b>Needed a day</b> = what is left of the target ÷ working days left.</li>
+      <li><b>Today</b> and <b>This week</b> are confirmed orders before tax, in Cairo time.</li></ul>
+      <p class="muted">${esc(sec.source||'')} Targets are set on Odoo › Sales › Salespeople.</p></section>
+  </aside></div>`;
+}
+setInterval(()=>{if(S.screen==='app'&&S.route==='odoo'&&S.od.tab==='live'&&!S.od.loading&&document.visibilityState==='visible')loadOdoo(undefined,true)},60000);
