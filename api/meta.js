@@ -247,7 +247,7 @@ export default route(async (req, res) => {
   const user = req.method === 'POST' ? await requireAdmin(req) : await requireViewer(req, 'meta');
   res.setHeader('Cache-Control', 'no-store');
   const cfg = metaConfig();
-  if (req.method === 'POST') return write(req, res, cfg, user);
+  if (req.method === 'POST') { const { dropCopies } = await import('./_lib.js'); await dropCopies('meta'); return write(req, res, cfg, user); }
   if (cfg.missing.length) return res.json({ configured: false, missing: cfg.missing });
   if (await serveCached(req, res, 'meta', 10 * 60 * 1000)) return;
 

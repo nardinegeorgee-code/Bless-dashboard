@@ -58,7 +58,7 @@ async function refresh(){
   if(j.setup){S.users=[];S.me=null;S.instructions=[];S.subs=[];S.usersReady=true;S.mode='setup';return onData()}
   if(!j.me){S.me=null;S.users=[];S.mode='login';S.usersReady=true;return onData()}
   S.mode='app';
-  S.users=j.users;S.qtc=j.qtc||{};S.instructions=j.instructions;S.subs=j.submissions;S.speeds=j.speeds||[];S.comments=j.comments||[];S.revs=j.revisions||[];S.reads=new Set(j.reads||[]);S.usersReady=true;
+  S.users=j.users;S.qtc=j.qtc||{};S.sync=j.sync||S.sync||null;S.instructions=j.instructions;S.subs=j.submissions;S.speeds=j.speeds||[];S.comments=j.comments||[];S.revs=j.revisions||[];S.reads=new Set(j.reads||[]);S.usersReady=true;
   const roleChanged=!S.me||S.me.role!==j.me.role||S.me.id!==j.me.id;
   const wasNull=!S.me;S.me=j.me;
   if(wasNull||roleChanged){if(roleChanged&&!wasNull){S.route='hub';S.param=null}showApp()}
@@ -275,7 +275,7 @@ function showApp(){
   setTimeout(trkBoot,800);
   S.screen='app';applySideMin();
   $('#app').innerHTML=`<div class="shell"><aside class="side">${brandHTML}<nav class="nav" id="nav" aria-label="Pages"></nav>
-    <div class="me"><div class="who"><button type="button" class="me-av" data-act="avatar-edit" title="Edit my avatar" aria-label="Edit my avatar">${avatarSVG(S.me.avatar)}</button><span class="me-nm"><b>${esc(S.me.username)}</b>${roleChip(S.me.role)}</span></div><button class="btn sm so" data-act="logout" title="Sign out"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></svg><span class="nl">Sign out</span></button></div>${pwaBtn()}<button class="sidetog" data-act="theme-toggle" title="Switch between dark and light" aria-label="Switch theme"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.800A9 9 0 1 1 11.200 3a7 7 0 0 0 9.800 9.800z"/></svg><span class="nl">${theme()==='light'?'Dark mode':'Light mode'}</span></button><button class="sidetog" data-act="side-toggle" title="Make the menu smaller or larger" aria-label="Toggle menu size"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14.500 7-5 5 5 5"/></svg><span class="nl">Make smaller</span></button></aside>
+    <div class="me"><div class="who"><button type="button" class="me-av" data-act="avatar-edit" title="Edit my avatar" aria-label="Edit my avatar">${avatarSVG(S.me.avatar)}</button><span class="me-nm"><b>${esc(S.me.username)}</b>${roleChip(S.me.role)}</span></div><button class="btn sm so" data-act="logout" title="Sign out"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></svg><span class="nl">Sign out</span></button></div>${syncBtn()}${pwaBtn()}<button class="sidetog" data-act="theme-toggle" title="Switch between dark and light" aria-label="Switch theme"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.800A9 9 0 1 1 11.200 3a7 7 0 0 0 9.800 9.800z"/></svg><span class="nl">${theme()==='light'?'Dark mode':'Light mode'}</span></button><button class="sidetog" data-act="side-toggle" title="Make the menu smaller or larger" aria-label="Toggle menu size"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14.500 7-5 5 5 5"/></svg><span class="nl">Make smaller</span></button></aside>
     <main class="main"><div class="wrap" id="view"></div></main></div><header class="abar" id="abar"></header><nav class="tabbar" id="tabbar" aria-label="Main"></nav><div class="sheet" id="sheet" hidden></div>`;
   mount();
 }
@@ -331,7 +331,7 @@ function mount(){
     <select class="select" id="f-kind" style="width:auto" aria-label="Filter by type"><option value="">Responses and uploads</option><option value="resp" ${S.fKind==='resp'?'selected':''}>Responses to instructions</option><option value="free" ${S.fKind==='free'?'selected':''}>Uploads without instruction</option></select></div><div id="live"></div>`;
   else if(S.route==='eval'){v.innerHTML=`<div class="head"><div><h1>Team evaluation</h1><p>Monthly KPIs and ranking. You enter the speed and accuracy percentages; HR gives behaviour once a month.</p></div></div><div id="live"></div>`;if(!S.ev.data&&!S.ev.loading)loadEval();else renderEval(true)}
   else if(S.route==='odoo'){v.innerHTML=`<div class="head"><div><h1>Odoo</h1><p>The executive brief first, then supply, sales and finance, read live from Odoo.</p></div></div><div id="live"></div>`;if(!S.od.cache[S.od.tab+'|'+(S.od.month||'')]&&!S.od.loading)loadOdoo();else renderOdoo()}
-  else if(S.route==='meta'){v.innerHTML=`<div class="head"><div><h1>Meta Ads</h1><p>Facebook and Instagram advertising, read live from Meta. Pause campaigns and change budgets from here.</p></div></div><div id="live"></div>`;if(!S.meta.cache[S.meta.tab+'|'+(S.meta.month||'')]&&!S.meta.loading)loadMeta();else renderMeta()}
+  else if(S.route==='meta'){v.innerHTML=`<div class="head"><div><h1>Meta Ads</h1><p>Facebook and Instagram advertising, synced from Meta every day at 6 PM. Pause campaigns and change budgets from here.</p></div></div><div id="live"></div>`;if(!S.meta.cache[S.meta.tab+'|'+(S.meta.month||'')]&&!S.meta.loading)loadMeta();else renderMeta()}
   else if(S.route==='shop'){v.innerHTML=`<div class="head"><div><h1>Shopify</h1><p>Sales, funnel, products, customer experience and retention, one tab each.</p></div></div><div id="live"></div>`;if(S.an.tab==='overview'){if(!S.shop.data&&!S.shop.loading)loadShop()}else loadAn();}
   else if(S.route==='game'){v.innerHTML=`<div class="head"><div><h1>Bless Game</h1><p>A quick quiz about our products and customers. Every question comes from real orders.</p></div></div><div id="live"></div>`}
   else if(S.route==='act')v.innerHTML=`<div id="live"></div>`;
@@ -2252,7 +2252,7 @@ function odooHero(d){
   const sp=odHeroSpec(d.tab,d.sections),info={brief:'Management report',suppliers:'Who you buy from and what you owe',raw:'Raw materials: stock and buying',packaging:'Packaging: stock and buying',finished:'Finished goods: stock and sales',inventory:'All stock, by type',sales:'Orders and invoices',distributors:'Your distributors and what they owe',people:'Sales per salesperson',profit:'Revenue, product cost and ad spend',in:'Invoices and what customers owe',out:'Bills and what you owe',trial:'Debit and credit by account',pnl:'Income, expenses and net profit',balance:'Assets, liabilities and equity at the end date',hr:'People and attendance'}[d.tab];
   const rows=sp.rows||(()=>{const t=d.sections.find(x=>x.id==='trend'&&!x.error);return t?t.rows:null})();
   return `<section class="hero"><div class="hero-top"><div><span class="eyebrow">Odoo${d.company?' · '+esc(d.company):''} · ${esc(d.monthLabel)}</span>${sp.value?`<div class="hero-n${sp.small?' sm':''}">${sp.value}</div><div><span class="hero-vs">${esc(sp.label)}</span> ${sp.chip||''}</div>`:`<div class="hero-n sm">${esc(info)}</div>`}${d.version?`<div><span class="hero-vs">Odoo ${esc(d.version)}</span></div>`:''}</div>
-    <div style="display:grid;gap:10px;justify-items:end"><div class="hero-actions"><button class="btn light" data-act="od-refresh" ${S.od.loading?'disabled':''}>${S.od.loading?'Loading…':'Refresh numbers'}</button></div>
+    <div style="display:grid;gap:10px;justify-items:end"><div class="hero-actions">${syncedNote(d)}<button class="btn light" data-act="od-refresh" ${S.od.loading?'disabled':''}>${S.od.loading?'Syncing…':'↻ Sync this page'}</button></div>
       ${sp.minis&&sp.minis.length?`<div class="minis">${sp.minis.map(m=>`<div class="mini"><span class="eyebrow">${esc(m.l)}</span><b>${m.v}</b></div>`).join('')}</div>`:''}</div></div>
     ${sp.spark&&sp.spark.length>1?areaSpark(sp.spark,sp.sel):''}${sp.spark&&sp.spark.length>1&&rows?`<div class="hero-foot"><span>${esc(rows[0].label)}</span><span>12 months of ${esc((sp.label||'').toLowerCase())}</span><span>${esc(rows[rows.length-1].label)}</span></div>`:''}</section>`;
 }
@@ -2762,7 +2762,7 @@ async function loadOdoo(_m,refresh){
   const want=od.tab; // the tab this request is for: a slow answer must not replace a tab opened after it
   od.loading=true;od.err='';renderOdoo();
   try{
-    const d=await api('GET','/api/odoo?tab='+want+(pq?'&'+pq:''));
+    const d=await api('GET','/api/odoo?tab='+want+(pq?'&'+pq:'')+(refresh?'&refresh=1':''));
     od.cache[key]=d; // always kept, so coming back to that tab is instant
     if(od.tab!==want)return;
     od.data=d;
@@ -2852,7 +2852,7 @@ function renderMeta(){
   const warn=d.accountStatus&&d.accountStatus!=='Active'?`<div class="panel" style="border-color:var(--warn)"><b style="color:var(--warn)">This ad account is ${esc(d.accountStatus.toLowerCase())}</b><p class="body-text">Meta may not be delivering ads. Check Ads Manager.</p></div>`:'';
   const y=window.scrollY;
   L.innerHTML=tabs+dateBar(d)+`<section class="hero"><div class="hero-top"><div><span class="eyebrow">Meta Ads${d.account?' · '+esc(d.account):''} · ${esc(d.monthLabel)}</span><div class="hero-n sm">${esc(info)}</div><div><span class="hero-vs">${esc(d.currency)}${d.timezone?' · '+esc(d.timezone):''}</span></div></div>
-    <div class="hero-actions"><button class="btn light" data-act="meta-refresh" ${m.loading?'disabled':''}>${m.loading?'Loading…':'Refresh numbers'}</button></div></div></section>`
+    <div class="hero-actions">${syncedNote(m.data)}<button class="btn light" data-act="meta-refresh" ${m.loading?'disabled':''}>${m.loading?'Syncing…':'↻ Sync this page'}</button></div></div></section>`
     +warn+(m.err?`<div class="panel" style="border-color:var(--danger)"><b style="color:var(--danger)">Problem</b><p class="body-text">${esc(m.err)}</p></div>`:'')+highlights(d.sections)+d.sections.map(anSection).join('');
   window.scrollTo(0,y);
 }
@@ -3022,6 +3022,7 @@ document.addEventListener('click',async e=>{
   else if(a==='ov-reset'){S.ov.role='';S.ov.period='all';ovRender()}
   else if(a==='ov-tab'){const id=b.dataset.sec,el=document.getElementById(id);if(!el)return;ovLock=Date.now()+900;ovMark(id);ovSetHash(id);el.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'})}
   else if(a==='pwa-install')pwaInstall();
+  else if(a==='sync-all')syncAll();
   else if(a==='logout'){document.body.classList.remove('sheet-on');logout()}
   else if(a==='pw-toggle')togglePw(b);
   else if(a==='pr-open'){const id=b.dataset.id;S.pr.open.has(id)?S.pr.open.delete(id):S.pr.open.add(id);update()}
@@ -4071,6 +4072,7 @@ document.addEventListener('keydown',e=>{const t=e.target;if(t&&t.dataset&&t.data
 /* ---- Progressive web app: service worker + install button ---- */
 let pwaEv=null;
 const pwaIos=()=>/iphone|ipad|ipod/i.test(navigator.userAgent)&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches;
+function syncBtn(){if(!isAdmin())return '';const s=S.sync,busy=S.syncing;return `<button class="sidetog syncbtn${busy?' busy':''}" data-act="sync-all" ${busy?'disabled':''} title="${esc(syncLabel())}"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-14.300 4.900M4 12a8 8 0 0 1 14.300-4.900"/><path d="M18.500 3v4.200h-4.200M5.500 21v-4.200h4.200"/></svg><span class="nl">${busy?'Syncing…':'Sync now'}<small>${esc(s?'Last: '+syncWhen(s.at):'Daily at 6 PM')}</small></span></button>`}
 function pwaBtn(){
   if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)return '';
   if(!pwaEv&&!pwaIos())return '';
@@ -4110,7 +4112,7 @@ function sheetHTML(){
   <div class="sh-me"><button class="sh-av" data-act="avatar-edit" aria-label="Edit my avatar">${avatarSVG(S.me.avatar)}<span>${abIco('pen')}</span></button><div><span class="ab-hi">${hello()}</span><b>${esc(S.me.username)}</b>${roleChip(S.me.role)}</div><button class="sh-x" data-act="sheet-close" aria-label="Close">${abIco('x')}</button></div>
   <p class="sh-cap">All pages</p>
   <div class="sh-grid">${items.map(([k,l,c])=>`<button data-act="go" data-route="${k}" ${navOn(k)?'aria-current="page"':''}><span class="sh-i">${navIco(k==='home'&&!isAdmin()?'ins':k)}${c?`<em>${c}</em>`:''}</span><span>${esc(l)}</span></button>`).join('')}</div>
-  <div class="sh-acts"><button data-act="theme-toggle">${abIco(lt?'moon':'sun')}<span>${lt?'Night mode':'Day mode'}</span></button>${pwaEv||pwaIos()?`<button data-act="pwa-install"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 19h14"/></svg><span>Install app</span></button>`:''}<button data-act="logout" class="sh-out">${abIco('out')}<span>Sign out</span></button></div></div>`;
+  <div class="sh-acts">${isAdmin()?`<button data-act="sync-all" ${S.syncing?'disabled':''}><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-14.300 4.900M4 12a8 8 0 0 1 14.300-4.900"/><path d="M18.500 3v4.200h-4.200M5.500 21v-4.200h4.200"/></svg><span>${S.syncing?'Syncing…':'Sync now'} <small class="muted">${esc(S.sync?'last '+syncWhen(S.sync.at):'daily at 6 PM')}</small></span></button>`:''}<button data-act="theme-toggle">${abIco(lt?'moon':'sun')}<span>${lt?'Night mode':'Day mode'}</span></button>${pwaEv||pwaIos()?`<button data-act="pwa-install"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 19h14"/></svg><span>Install app</span></button>`:''}<button data-act="logout" class="sh-out">${abIco('out')}<span>Sign out</span></button></div></div>`;
 }
 function sheetOpen(){const Sh=$('#sheet');if(!Sh)return;Sh.innerHTML=sheetHTML();Sh.hidden=false;document.body.classList.add('sheet-on');requestAnimationFrame(()=>Sh.classList.add('on'))}
 function sheetClose(){const Sh=$('#sheet');if(!Sh||Sh.hidden)return;Sh.classList.remove('on');document.body.classList.remove('sheet-on');setTimeout(()=>{if(!Sh.classList.contains('on'))Sh.hidden=true},260)}
@@ -4188,14 +4190,14 @@ function livePage(sec){
   const past=!!cal.past,mName=new Date(cal.mStart+'T12:00:00Z').toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
   const sysNote=(sec.system||[]).map(x=>`${x.orders?`${x.orders} order${x.orders===1?'':'s'} (${esc(lvS(x.sales))})`:''}${x.orders&&x.quotes?' and ':''}${x.quotes?`${x.quotes} open quotation${x.quotes===1?'':'s'} (${esc(lvS(x.quoteValue))})`:''} are under <b>${esc(x.name)}</b>`).join('; ');
   const cnt=k=>ps.filter(p=>p.status===k).length,gone=Math.round(cal.expected*100);
-  const upd=new Date(sec.asOf).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Africa/Cairo'});
+  const upd=new Date((S.od.data&&S.od.data._syncedAt)||sec.asOf).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Africa/Cairo'});
   const tile=(l,v,s,cls='')=>`<div class="lv-tile ${cls}"><span>${l}</span><b>${v}</b>${s?`<small>${s}</small>`:''}</div>`;
   const teamRing=lvRing({pct:t.pct,expPct:cal.expected*100,status:t.target?(t.pct>=100?'hit':t.invoiced/(t.target*(cal.expected||1))>=0.95?'track':t.invoiced/(t.target*(cal.expected||1))>=0.8?'behind':'risk'):'none',target:t.target,month:{invoiced:t.invoiced}},120);
   const board=ps.filter(p=>p.target).map(p=>`<li style="--st:${LV_ST[p.status][1]}"><span class="lv-bn">${esc(p.name)}</span><span class="lv-bb"><i style="width:${Math.min(100,(p.pct||0)/1.2)}%"></i><em style="left:${Math.min(100,p.expPct/1.2)}%"></em><em class="t" style="left:${100/1.2}%"></em></span><b>${lvPct(p.pct)}</b></li>`).join('');
   const fd=sec.feed.filter(f=>L.feed==='all'||f.kind===L.feed);
   const feed=fd.length?`<ol class="lv-feed">${fd.slice(0,25).map(f=>`<li class="${f.kind}"><time>${f.day===cal.today?esc(f.time):esc(lvDay(f.day).replace(/^\w+ /,''))}</time><span><b>${esc(f.rep)}</b> ${f.kind==='order'?'confirmed an order':'made a quotation'} for ${esc(f.customer)}<small>${esc(f.name)}</small></span><em>${esc(lvS(f.amount))}</em></li>`).join('')}</ol>`:'<p class="muted">Nothing yet this month.</p>';
   return `<section class="lv-hero">
-    <div class="lv-live"><div class="lv-bar2"><div class="seg"><button class="segb${past?'':' on'}" data-act="lv-month" data-m="">This month</button><button class="segb${past?' on':''}" data-act="lv-month" data-m="prev">Last month</button></div><div class="seg"><button class="segb${S.lv.x==='sales'?'':' on'}" data-act="lv-meas" data-x="">Delivered &amp; invoiced</button><button class="segb${S.lv.x==='sales'?' on':''}" data-act="lv-meas" data-x="sales">Sales</button></div></div>${past?`<span>Final result for <b>${esc(mName)}</b> · updated ${esc(upd)}</span>`:`<i></i>Live · ${esc(mName)} · updated ${esc(upd)} · refreshes every minute`}<button class="btn sm" data-act="od-refresh" ${S.od.loading?'disabled':''}>${S.od.loading?'Updating…':'Update now'}</button></div>
+    <div class="lv-live"><div class="lv-bar2"><div class="seg"><button class="segb${past?'':' on'}" data-act="lv-month" data-m="">This month</button><button class="segb${past?' on':''}" data-act="lv-month" data-m="prev">Last month</button></div><div class="seg"><button class="segb${S.lv.x==='sales'?'':' on'}" data-act="lv-meas" data-x="">Delivered &amp; invoiced</button><button class="segb${S.lv.x==='sales'?' on':''}" data-act="lv-meas" data-x="sales">Sales</button></div></div>${past?`<span>Final result for <b>${esc(mName)}</b> · synced ${esc(upd)}</span>`:`<i></i>${esc(mName)} · synced ${esc(upd)}`}<button class="btn sm" data-act="od-refresh" ${S.od.loading?'disabled':''}>${S.od.loading?'Syncing…':'↻ Sync now'}</button></div>
     <div class="lv-hgrid"><div class="lv-hring">${teamRing}<div><span class="eyebrow">Team this month</span><h2>${esc(lvS(t.invoiced))}</h2><p class="muted">${esc(lvMeas()[1])} · ${t.target?`of ${esc(lvS(t.target))} target · `:''}${gone}% of the working month gone (day ${cal.wdDone} of ${cal.wdTotal})${t.vsPrev!==null?` · <span class="lv-vs ${t.vsPrev>=0?'up':'down'}">${t.vsPrev>=0?'▲':'▼'} ${Math.abs(Math.round(t.vsPrev))}% vs same point last month</span>`:''}</p>
       <div class="lv-month"><i style="width:${gone}%"></i></div></div></div>${!past&&cal.wdDone<=2?`<p class="lv-early">The month has just started, so most numbers are still small. Press <b>Last month</b> to see how everyone finished.</p>`:''}
     <div class="lv-tiles">${tile('Today',esc(lvS(t.todaySales)),`${t.todayOrders} orders · ${t.activeToday} of ${ps.length} people active`,'hot')}${tile('This week',esc(lvS(t.weekSales)),'ordered since Saturday')}${tile('Month-end pace',esc(lvS(t.projected)),t.target&&t.projected!==null?lvPct(t.projected/t.target*100)+' of team target':'if this pace holds')}${tile('Open quotations',esc(lvS(t.openQuoteValue)),t.openQuotes+' waiting to be confirmed')}${t.visitTarget||t.visitsDone?tile('Visits',`${t.visitsDone}${t.visitTarget?' / '+t.visitTarget:''}`,`${t.visitsToday} today · ${t.plannedToday} still planned · ${t.onVisitNow} on a visit now`):tile('To invoice',esc(lvS(t.toInvoice)),'ordered this month, not invoiced')}</div></div>
@@ -4213,11 +4215,11 @@ function livePage(sec){
       <li><b>On track</b> means within 5% of where they should be by now. The month counts working days only (Friday off); today counts as it goes.</li>
       <li><b>Month-end pace</b> = invoiced so far ÷ working days gone × working days in the month.</li>
       <li><b>Needed a day</b> = what is left of the target ÷ working days left.</li>
-      <li><b>Today</b> and <b>This week</b> are confirmed orders before tax, in Cairo time.</li></ul>
+      <li><b>Today</b> and <b>This week</b> are confirmed orders before tax, in Cairo time.</li><li>The numbers are synced from Odoo every day at 6 PM. Press <b>Sync now</b> for the latest.</li></ul>
       <p class="muted">${esc(sec.source||'')} ${sec.odooTargets?'Targets come from Odoo (Field Sales › Targets).':'Targets are set on Odoo › Sales › Salespeople.'}</p></section>
   </aside></div>`;
 }
-setInterval(()=>{if(S.screen==='app'&&S.route==='odoo'&&S.od.tab==='live'&&S.lv.m!=='prev'&&!S.od.loading&&document.visibilityState==='visible')loadOdoo(undefined,true)},60000);
+/* The tracker shows the synced copy (daily at 18:00 or Sync now); it no longer re-reads Odoo every minute. */
 
 /* ---------- Location sharing from the salesperson's phone (only while the Hub app is open, working hours only) ---------- */
 S.trk={on:false,watch:null,buf:[],lastSent:0,lastPt:null,err:'',later:false,hours:{from:8,to:20,off:[5]}};
@@ -4427,3 +4429,18 @@ function anRepDist(sec){
       ${open?`<div class="rd-body"><div class="rd-filt">${[['all','All',r.total],['active','Active',r.active],['quiet','Gone quiet',r.quiet],['lost','Lost',r.lost],['never','Never ordered',r.never]].map(([k,l,n])=>`<button class="rd-chip${f===k?' on':''}" data-act="rd-f" data-rep="${esc(r.name)}" data-f="${k}" style="--c:${k==='all'?'var(--accent)':RD_ST[k][1]}">${l} <b>${n}</b></button>`).join('')}</div>
       <div class="rd-tw"><table class="rd-t"><thead><tr><th>Distributor</th><th>Status</th>${cols.map(c=>`<th class="${['money','int'].includes(c.fmt)?'num':''}">${esc(c.label)}</th>`).join('')}</tr></thead><tbody>${list.map(x=>{const s=RD_ST[x.st]||RD_ST.never;return `<tr><td><b>${esc(x.name)}</b></td><td><span class="lv-pill" style="--c:${s[1]}">${s[0]}</span></td>${cols.map(c=>{const v=x[c.key];const t=v===null||v===undefined||v===''?'–':c.fmt==='money'?(v?fv(v,'money'):'–'):c.fmt==='int'?(v||'–'):String(v);return `<td class="${['money','int'].includes(c.fmt)?'num':''}${c.key==='visit'&&x.overdue?' rd-late':''}${c.key==='zone'&&v==='Outside their zones'?' rd-out':''}">${esc(String(t))}</td>`}).join('')}</tr>`}).join('')||`<tr><td colspan="${cols.length+2}" class="muted">None.</td></tr>`}</tbody></table></div>${b.more?`<p class="muted" style="font-size:.78rem">${b.more} more not shown.</p>`:''}</div>`:''}</div>`}).join('')}</div>`;
 }
+
+/* ---------- Synced data: daily at 18:00 Cairo, or "Sync now" ---------- */
+function syncWhen(ms){if(!ms)return '';const d=new Date(ms),t=d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Africa/Cairo'}),day=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo'}).format(d),today=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo'}).format(new Date()),y=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo'}).format(new Date(Date.now()-864e5));return day===today?'today '+t:day===y?'yesterday '+t:d.toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'Africa/Cairo'})+' '+t}
+function syncLabel(){const s=S.sync;return s?`Last sync ${syncWhen(s.at)} (${s.kind==='daily'?'daily':'by hand'}): ${s.pages} pages${s.failed?', '+s.failed+' failed':''}. Syncs every day at 6 PM.`:'Syncs every day at 6 PM. Press to sync now.'}
+function syncedNote(d){const at=d&&(d._syncedAt||d._cachedAt);return at?`<span class="synced" title="The numbers are a copy synced from the source. They update every day at 6 PM, or when you press Sync.">Synced ${esc(syncWhen(at))}</span>`:''}
+async function syncAll(){
+  if(S.syncing)return;S.syncing=true;syncRefresh();toast('Syncing Odoo, Meta Ads and Shopify… this takes up to a minute.');
+  try{const r=await api('POST','/api/shopify-sync',{all:true});S.sync={at:Date.now(),kind:'manual',pages:r.pages,failed:r.failed};
+    S.od.cache={};if(S.meta)S.meta.cache={};if(S.an&&S.an.cache)S.an.cache={};
+    toast(`Synced ${r.pages} page${r.pages===1?'':'s'}${r.failed?', '+r.failed+' failed':''}${r.shopify?' · Shopify '+r.shopify:''}.`);
+    if(S.route==='odoo')loadOdoo(undefined,true);else if(S.route==='meta')loadMeta(undefined,true);else if(S.route==='shop'&&typeof loadAn==='function')loadAn(true);
+  }catch(e){toast(e.message||'Sync failed')}
+  S.syncing=false;syncRefresh();
+}
+function syncRefresh(){document.querySelectorAll('.syncbtn').forEach(b=>b.outerHTML=syncBtn());const ab=document.querySelector('.abar .syncbtn');if(!ab&&isAdmin()){}}

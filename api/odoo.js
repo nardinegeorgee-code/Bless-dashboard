@@ -1,4 +1,4 @@
-import { route, allow, serveCached, sendCached, requireViewer, requireAdmin, odooTabAllowed } from './_lib.js';
+import { route, allow, serveCached, sendCached, requireViewer, requireAdmin, odooTabAllowed, dropCopies } from './_lib.js';
 import { loadTargets, saveTarget, monthsIn, renameRepTarget } from './_targets.js';
 import { loadNotes, saveNote, renameRepNotes } from './_notes.js';
 import { forecastSections, monthBuyers } from './_forecast.js';
@@ -957,6 +957,7 @@ export default route(async (req, res) => {
   if (req.query.catalog) return catalog(req, res); // the product catalogue is open to the whole team
   if (req.method === 'POST') {
     const me = await requireAdmin(req);
+    await dropCopies('odoo', '%tab=' + (req.body?.action === 'plan-save' ? 'plan' : req.body?.action === 'note' ? 'growth' : '') + '%'); // what a change shows on is read fresh next time
     if (req.body?.action === 'plan-save') { const rep = String(req.body.rep || '').trim().slice(0, 120); if (!rep) return res.status(400).json({ error: 'Pick a person.' }); const n = await savePlan(rep, req.body.months, me && me.username); return res.json({ ok: true, saved: n }); }
     if (req.body?.action === 'note') { await saveNote(req.body.key, req.body.note); return res.json({ ok: true }); }
     if (req.body?.action === 'rename-rep') {

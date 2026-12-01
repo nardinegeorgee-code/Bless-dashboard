@@ -22,7 +22,11 @@
   "crons": [
     {
       "path": "/api/shopify-sync",
-      "schedule": "0 3 * * *"
+      "schedule": "0 15 * * *"
+    },
+    {
+      "path": "/api/shopify-sync",
+      "schedule": "0 16 * * *"
     }
   ],
   "headers": [
