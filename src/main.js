@@ -230,7 +230,7 @@ function showLogin(){
 const validName=u=>u.length>=2&&u.length<=40;
 
 /* ---------- app shell ---------- */
-const NAV_ICON={stock:'<path d="M3 7l9-4 9 4-9 4z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/>',quotes:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h4"/>',invoices:'<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/>',warehouse:'<path d="M3 9l9-6 9 6v12H3z"/><path d="M7 21v-8h10v8M7 17h10"/>',
+const NAV_ICON={map:'<path d="M9 4 3 6.500v13.500l6-2.500 6 2.500 6-2.500V4l-6 2.500L9 4Z"/><path d="M9 4v13.500M15 6.500V20"/>',stock:'<path d="M3 7l9-4 9 4-9 4z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/>',quotes:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h4"/>',invoices:'<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/>',warehouse:'<path d="M3 9l9-6 9 6v12H3z"/><path d="M7 21v-8h10v8M7 17h10"/>',
   hub:'<path d="M4 11.5 12 5l8 6.5"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/>',
   dash:'<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
   home:'<rect x="4" y="4" width="7" height="7" rx="1.500"/><rect x="13" y="4" width="7" height="7" rx="1.500"/><rect x="4" y="13" width="7" height="7" rx="1.500"/><rect x="13" y="13" width="7" height="7" rx="1.500"/>',
@@ -264,14 +264,15 @@ function applySideMin(){document.body.classList.toggle('side-min',sideMin())}
 function toggleSide(){try{localStorage.setItem(SIDE_MIN_KEY,sideMin()?'0':'1')}catch(e){document.body.classList.toggle('side-min')}applySideMin()}
 function navItems(){
   const nu=unreadNotes().length;
-  if(isAdmin())return [['hub','Home'],['dash','Dashboards'],['home','Team overview'],['send','Send instruction'],['content','All content'],['catalog','Catalogue'],...qtNav(),['eval','Evaluation'],['team','Team by role'],['notes','Notifications',nu],['act','Activity'],['users','Users'],['priv','User privileges'],['game','Bless Game']];
-  if(isCeo())return [['hub','Home'],['dash','Dashboards'],...qtNav(),['catalog','Catalogue'],['game','Bless Game'],...(myReports().includes('act')?[['act','Activity']]:[])];
+  if(isAdmin())return [['hub','Home'],['dash','Dashboards'],['home','Team overview'],['send','Send instruction'],['content','All content'],['catalog','Catalogue'],...qtNav(),['eval','Evaluation'],['team','Team by role'],['notes','Notifications',nu],['act','Activity'],['users','Users'],['priv','User privileges'],['map','Live map'],['game','Bless Game']];
+  if(isCeo())return [['hub','Home'],['dash','Dashboards'],['map','Live map'],...qtNav(),['catalog','Catalogue'],['game','Bless Game'],...(myReports().includes('act')?[['act','Activity']]:[])];
   const pending=myInstructions().filter(i=>!responded(i.id)).length;
   const base=[['home','Instructions',pending],...qtNav(),['uploads','My uploads'],['catalog','Catalogue'],['game','Bless Game'],['notes','Notifications',nu],['team','Team by role']];
   return hasGrants()?[...base,['hub','Reports'],...GRANT.filter(g=>['dash','act'].includes(g[0])&&myReports().includes(g[0])).map(g=>[g[0],g[1]])]:base;
 }
 function showApp(){
   if(S.me&&!S.me.avatar){showAvatarMaker(true);return}
+  setTimeout(trkBoot,800);
   S.screen='app';applySideMin();
   $('#app').innerHTML=`<div class="shell"><aside class="side">${brandHTML}<nav class="nav" id="nav" aria-label="Pages"></nav>
     <div class="me"><div class="who"><button type="button" class="me-av" data-act="avatar-edit" title="Edit my avatar" aria-label="Edit my avatar">${avatarSVG(S.me.avatar)}</button><span class="me-nm"><b>${esc(S.me.username)}</b>${roleChip(S.me.role)}</span></div><button class="btn sm so" data-act="logout" title="Sign out"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></svg><span class="nl">Sign out</span></button></div>${pwaBtn()}<button class="sidetog" data-act="theme-toggle" title="Switch between dark and light" aria-label="Switch theme"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.800A9 9 0 1 1 11.200 3a7 7 0 0 0 9.800 9.800z"/></svg><span class="nl">${theme()==='light'?'Dark mode':'Light mode'}</span></button><button class="sidetog" data-act="side-toggle" title="Make the menu smaller or larger" aria-label="Toggle menu size"><svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14.500 7-5 5 5 5"/></svg><span class="nl">Make smaller</span></button></aside>
@@ -300,7 +301,8 @@ function mount(){
   const v=$('#view');const r=S.route;
   if(qtRoutes.includes(S.route)&&!qtAllowed(S.route)){S.route=isAdmin()||isCeo()?'hub':'home';S.param=null}
   if(S.route==='stock'&&!stSee()){S.route=isAdmin()||isCeo()?'hub':'home'}
-  if(isCeo()){if(!['hub','dash','shop','odoo','meta','catalog','game','stock',...qtRoutes].includes(S.route)&&!(S.route==='act'&&canSee('act')))S.route='hub'}
+  if(S.route==='map'&&!isAdmin()&&!isCeo())S.route='home';
+  if(isCeo()){if(!['hub','dash','shop','odoo','meta','catalog','game','stock','map',...qtRoutes].includes(S.route)&&!(S.route==='act'&&canSee('act')))S.route='hub'}
   else if(!isAdmin()&&['hub','dash','send','content','users','priv','shop','eval','odoo','meta','act'].includes(r)){if(!(r==='hub'?hasGrants():canSee(r)))S.route='home'}
   if(S.route==='hub')v.innerHTML=`<div id="live"></div>`;
   else if(S.route==='dash'){v.innerHTML=`<div id="live"></div>`;if(!S.dash.d.shop&&!S.dash.busy)loadDash(false,true)}
@@ -335,6 +337,7 @@ function mount(){
   else if(S.route==='act')v.innerHTML=`<div id="live"></div>`;
   else if(qtRoutes.includes(S.route)){v.innerHTML=`<div id="live"></div>`;setTimeout(qtEnter,0)}
   else if(S.route==='stock'){v.innerHTML=`<div id="live"></div>`;setTimeout(stEnter,0)}
+  else if(S.route==='map'){v.innerHTML=`<div id="live"></div>`;setTimeout(mpEnter,0)}
   else if(S.route==='priv')v.innerHTML=`<div class="head"><div><h1>User privileges</h1><p>Choose exactly which reports each person can open. Changes save at once and apply the next time they open the hub or reload.</p></div></div><div id="live"></div>`;
   else if(S.route==='users')v.innerHTML=`<div class="head"><div><h1>Users</h1><p>Add people, change their role, or set a new password.</p></div></div>
     <form class="panel" data-form="adduser"><h2>Add a user</h2><div class="grid2">
@@ -3101,6 +3104,11 @@ document.addEventListener('click',async e=>{
   else if(a==='rep-send'){const pp=((S.od.data&&S.od.data.sections)||[]).flatMap(x=>x.people||[]).find(x=>x.name===b.dataset.rep);if(pp){const g=pp.targetPct!==null&&pp.targetPct!==undefined;S.sendDraft={title:('Follow up: '+pp.name).slice(0,120),body:`Please review the numbers for ${pp.name}: ${fmtNum(pp.cur.orders)} orders, ${fmtNum(pp.distributors)} distributors${g?', '+Math.round(pp.targetPct)+'% of target':''}. Agree the next steps and report back.`,priority:'high',days:3};go('send')}}
   else if(a==='od-tab'){S.od.rep='';S.od.tab=b.dataset.tab;(S.od.last=S.od.last||{})[odGroup(S.od.tab)[0]]=S.od.tab;S.od.err='';loadOdoo()}
   else if(a==='od-refresh')loadOdoo(undefined,true);
+  else if(a==='trk-start')trkConsent();
+  else if(a==='trk-later'){S.trk.later=true;trkPill()}
+  else if(a==='mp-person'){S.mp.sel=b.dataset.id;S.mp.date=S.mp.today||'';mpLoadDay();mpRender()}
+  else if(a==='mp-back'){S.mp.sel='';S.mp.day=null;mpRender();mpDraw()}
+  else if(a==='mp-stop'){const st=S.mp.day&&S.mp.day.stops[+b.dataset.i];if(st&&S.mp.map)S.mp.map.setView([st.lat,st.lng],16)}
   else if(a==='lv-open'){const k=b.dataset.rep;S.lv.open.has(k)?S.lv.open.delete(k):S.lv.open.add(k);renderOdoo()}
   else if(a==='lv-month'){S.lv.m=b.dataset.m;loadOdoo()}
   else if(a==='lv-sort'){S.lv.sort=b.dataset.s;renderOdoo()}
@@ -4194,3 +4202,126 @@ function livePage(sec){
   </aside></div>`;
 }
 setInterval(()=>{if(S.screen==='app'&&S.route==='odoo'&&S.od.tab==='live'&&S.lv.m!=='prev'&&!S.od.loading&&document.visibilityState==='visible')loadOdoo(undefined,true)},60000);
+
+/* ---------- Location sharing from the salesperson's phone (only while the Hub app is open, working hours only) ---------- */
+S.trk={on:false,watch:null,buf:[],lastSent:0,lastPt:null,err:'',later:false,hours:{from:8,to:20,off:[5]}};
+const trkMine=()=>S.me&&(S.me.role==='salesperson'||myReports().includes('track'));
+const trkOk=()=>{try{return localStorage.getItem('bless-trk-ok')==='1'}catch(e){return false}};
+function trkHours(){const h=S.trk.hours,p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',weekday:'short',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));const wd=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(p.weekday);return !h.off.includes(wd)&&+p.hour>=h.from&&+p.hour<h.to}
+function trkBoot(){
+  if(!trkMine()||!('geolocation' in navigator))return;
+  if(!trkOk()){if(!S.trk.later)trkAsk();return}
+  trkRun();
+}
+function trkAsk(){
+  if(document.getElementById('trk-ask'))return;
+  const d=document.createElement('div');d.id='trk-ask';d.className='trk-ask';
+  d.innerHTML=`<div class="trk-card" role="dialog" aria-modal="true" aria-labelledby="trk-h"><span class="trk-ico">${NAV_ICON.map?`<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round">${NAV_ICON.map}</svg>`:''}</span><h2 id="trk-h">Share your location during work</h2>
+  <p>Bless shows the sales team on a map so visits can be planned and followed up. Only the Super Admin and the CEO can see it.</p>
+  <ul><li>Only <b>${S.trk.hours.from}:00 to ${S.trk.hours.to}:00</b>, not on Friday</li><li>Only while the Hub app is open on your phone</li><li>Positions are deleted after 90 days</li></ul>
+  <p class="muted">Your phone will ask for permission next. Choose "Allow".</p>
+  <div class="trk-btns"><button class="btn primary" data-act="trk-start">Start sharing</button><button class="btn ghost" data-act="trk-later">Not now</button></div></div>`;
+  document.body.appendChild(d);
+}
+function trkConsent(){
+  const d=document.getElementById('trk-ask');if(d)d.remove();
+  navigator.geolocation.getCurrentPosition(pos=>{try{localStorage.setItem('bless-trk-ok','1')}catch(e){}trkPush(pos);trkSend(true);trkRun()},err=>{S.trk.err=err.code===1?'denied':'unavailable';trkPill();toast(err.code===1?'Location is blocked. Allow it for this site in your phone settings.':'Could not get your location.')},{enableHighAccuracy:true,timeout:20000});
+}
+function trkPush(pos){
+  const c=pos.coords,pt={at:pos.timestamp||Date.now(),lat:c.latitude,lng:c.longitude,acc:Math.round(c.accuracy||0),speed:c.speed};
+  const l=S.trk.lastPt,far=!l||Math.hypot((pt.lat-l.lat)*111000,(pt.lng-l.lng)*111000*Math.cos(pt.lat*Math.PI/180))>30;
+  if(far||!l||pt.at-l.at>120000){S.trk.buf.push(pt);S.trk.lastPt=pt}
+  if(Date.now()-S.trk.lastSent>60000)trkSend();
+}
+async function trkSend(consent){
+  if(!S.trk.buf.length&&!consent)return;const pts=S.trk.buf.splice(0);S.trk.lastSent=Date.now();
+  try{const r=await fetch('/api/data?lt=ping',{method:'POST',credentials:'same-origin',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({pts,consent:!!consent})});const j=await r.json();if(j.hours)S.trk.hours=j.hours;if(j.tracked===false)trkStop()}catch(e){S.trk.buf.unshift(...pts.slice(-50))}
+}
+function trkRun(){
+  if(S.trk.watch!==null)return;
+  if(!trkHours()){S.trk.on=false;trkPill();return}
+  S.trk.watch=navigator.geolocation.watchPosition(p=>{S.trk.err='';S.trk.on=true;trkPush(p);trkPill()},e=>{S.trk.err=e.code===1?'denied':'unavailable';S.trk.on=false;trkPill()},{enableHighAccuracy:true,maximumAge:15000,timeout:60000});
+  S.trk.on=true;trkPill();
+}
+function trkStop(){if(S.trk.watch!==null)navigator.geolocation.clearWatch(S.trk.watch);S.trk.watch=null;S.trk.on=false;trkPill()}
+function trkPill(){
+  document.querySelectorAll('.trk-pill').forEach(x=>x.remove());if(!trkMine()||S.screen!=='app')return;
+  const st=S.trk.err==='denied'?['off','Location blocked: allow it in settings']:S.trk.on?['on','Sharing location']:!trkOk()?['ask','Turn on location sharing']:!trkHours()?['idle','Location sharing starts at '+S.trk.hours.from+':00']:['ask','Location paused: tap to resume'];
+  const b=document.createElement('button');b.className='trk-pill '+st[0];b.textContent=st[1];b.dataset.act=st[0]==='on'||st[0]==='idle'?'':'trk-start';
+  const host=document.querySelector('.abar')&&getComputedStyle(document.querySelector('.abar')).display!=='none'?document.querySelector('.abar'):document.querySelector('.side .me');if(host)host.appendChild(b);
+}
+setInterval(()=>{if(!trkMine()||!trkOk())return;if(trkHours())trkRun();else if(S.trk.watch!==null){trkSend();trkStop()}trkSend()},60000);
+document.addEventListener('visibilitychange',()=>{if(!trkMine())return;if(document.visibilityState==='hidden')trkSend();else if(trkOk())trkRun()});
+
+/* ---------- Live map (Super Admin and CEO) ---------- */
+S.mp={data:null,err:'',sel:'',day:null,date:'',q:'',map:null,layer:null,timer:null,lf:null};
+function mpLeaflet(){
+  if(window.L&&window.L.map)return Promise.resolve(window.L);
+  if(S.mp.lf)return S.mp.lf;
+  S.mp.lf=new Promise((ok,no)=>{const c=document.createElement('link');c.rel='stylesheet';c.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';document.head.appendChild(c);const j=document.createElement('script');j.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';j.onload=()=>ok(window.L);j.onerror=()=>{S.mp.lf=null;no(new Error('Could not load the map'))};document.head.appendChild(j)});
+  return S.mp.lf;
+}
+async function mpEnter(){
+  S.mp.map=null;mpRender();await mpLoad();
+  clearInterval(S.mp.timer);S.mp.timer=setInterval(()=>{if(S.route!=='map'){clearInterval(S.mp.timer);return}if(document.visibilityState!=='visible')return;mpLoad(true);if(S.mp.sel&&S.mp.date===S.mp.today)mpLoadDay(true)},20000);
+}
+async function mpLoad(quiet){try{S.mp.data=await api('GET','/api/data?lt=live');S.mp.today=S.mp.data.today;S.mp.err=''}catch(e){S.mp.err=e.message}if(S.route!=='map')return;if(quiet&&S.mp.map)mpPatch();else{mpRender();mpDraw()}}
+async function mpLoadDay(quiet){const id=S.mp.sel;if(!id)return;if(!quiet)S.mp.day=null;try{const d=await api('GET','/api/data?lt=day&user='+encodeURIComponent(id)+'&date='+(S.mp.date||S.mp.today||''));if(S.mp.sel===id){S.mp.day=d;if(quiet&&S.mp.map){mpPatch();mpDrawDay(false)}else{mpRender();mpDraw()}}}catch(e){toast(e.message)}}
+const MP_ST={moving:['Moving','#1F9D74'],still:['At a stop','#3E7BD6'],seen:['Seen today','#9B7BE0'],away:['Not today','#8A8F98'],never:['Not shared yet','#C4C4CC']};
+const mpAgo=ms=>{if(!ms)return '';const m=Math.round((Date.now()-ms)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.floor(m/60)+' h '+(m%60)+' min ago':Math.floor(m/1440)+' d ago'};
+const mpT=ms=>new Date(ms).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Africa/Cairo'});
+const mpIni=n=>String(n||'?').split(/[\s._-]+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
+function mpRow(p){
+  const st=MP_ST[p.status],line=p.status==='never'?'Has not opened the app with location on':p.status==='moving'?`Moving · ${mpAgo(p.last.at)}`:p.status==='still'?`At a stop${p.here?' for '+p.here+' min':''} · ${mpAgo(p.last.at)}`:`Last seen ${mpAgo(p.last&&p.last.at)}`;
+  const link=isAdmin()?`<select class="select mp-link" data-id="${esc(p.id)}" title="The name this person has on Odoo orders"><option value="">Odoo name…</option>${(S.mp.data.odooNames||[]).map(n=>`<option ${n===p.odooName?'selected':''}>${esc(n)}</option>`).join('')}${p.odooName&&!(S.mp.data.odooNames||[]).includes(p.odooName)?`<option selected>${esc(p.odooName)}</option>`:''}</select>`:p.odooName?`<small class="muted">Odoo: ${esc(p.odooName)}</small>`:'';
+  return `<li class="mp-row${S.mp.sel===p.id?' on':''}"><button data-act="mp-person" data-id="${esc(p.id)}"><span class="mp-av" style="--c:${st[1]}">${avatarSVG(p.avatar)}<i></i></span><span class="mp-nm"><b>${esc(p.name)}</b><small style="color:${st[1]}">${esc(line)}</small>${p.km||p.stops?`<small class="muted">${p.km} km · ${p.stops} stop${p.stops===1?'':'s'} today${p.startedAt?' · started '+mpT(p.startedAt):''}</small>`:''}</span></button>${link}</li>`;
+}
+function mpDayPanel(){
+  const d=S.mp.day,p=(S.mp.data.people||[]).find(x=>x.id===S.mp.sel);
+  const head=`<div class="mp-dh"><button class="btn sm ghost" data-act="mp-back">← Everyone</button><b>${esc(p?p.name:'')}</b><input class="input mp-date" type="date" value="${esc(S.mp.date||S.mp.today||'')}" max="${esc(S.mp.today||'')}"></div>`;
+  if(!d)return head+'<p class="muted">Loading the day…</p>';
+  if(!d.path.length)return head+`<p class="muted">No positions on this day.${!d.odooName&&isAdmin()?' Link this person to their Odoo name to see their orders here.':''}</p>`;
+  const sum=`<div class="mp-sum"><div><b>${d.km} km</b><small>travelled</small></div><div><b>${d.stops.length}</b><small>stops of 5 min+</small></div><div><b>${d.stops.filter(s=>s.customer).length}</b><small>at a customer</small></div><div><b>${d.orders.length}</b><small>orders on Odoo</small></div></div><p class="muted mp-span">${mpT(d.first)} to ${mpT(d.last.at)}${d.customersWithPlace?'':' · Odoo customers have no map position yet, so stops cannot be named'}</p>`;
+  const stops=d.stops.length?`<ol class="mp-stops">${d.stops.map((s,i)=>`<li><button data-act="mp-stop" data-i="${i}"><i>${i+1}</i><span><b>${s.customer?esc(s.customer.name):'Unknown place'}</b><small>${mpT(s.from)} – ${mpT(s.to)} · ${s.mins} min${s.customer&&s.customer.city?' · '+esc(s.customer.city):''}</small>${s.orders.length?`<em>Order ${s.orders.map(o=>esc(o.name)+' · '+esc(lvS(o.amount))).join(', ')}</em>`:''}</span></button></li>`).join('')}</ol>`:'<p class="muted">No stops of 5 minutes or more.</p>';
+  const lone=d.orders.filter(o=>!d.stops.some(s=>s.orders.includes(o))&&!d.stops.some(s=>s.orders.some(x=>x.name===o.name)));
+  return head+sum+stops+(lone.length?`<h4 class="mp-h4">Orders on Odoo not matched to a stop</h4><ul class="lv-list">${lone.map(o=>`<li><time>${mpT(o.at)}</time><span>${esc(o.customer)}<small>${esc(o.name)}</small></span><b>${esc(lvS(o.amount))}</b></li>`).join('')}</ul>`:'');
+}
+function mpRender(){
+  const L=$('#live');if(!L||S.route!=='map')return;const d=S.mp.data;
+  if(!d){L.innerHTML=`<div class="head"><div><h1>Live map</h1><p>Where the sales team is today.</p></div></div>`+(S.mp.err?`<div class="empty"><b>Could not load the map</b><span>${esc(S.mp.err)}</span></div>`:empty('Loading…','Reading the latest positions.'));return}
+  const ps=d.people||[],c=k=>ps.filter(p=>p.status===k).length,q=S.mp.q.toLowerCase();
+  const list=ps.filter(p=>!q||p.name.toLowerCase().includes(q)||(p.odooName||'').toLowerCase().includes(q)).sort((a,b)=>({moving:0,still:1,seen:2,away:3,never:4}[a.status]-{moving:0,still:1,seen:2,away:3,never:4}[b.status])||((b.last&&b.last.at)||0)-((a.last&&a.last.at)||0));
+  const keep=document.getElementById('mp-map');
+  L.innerHTML=`<section class="mp-hero"><div><h1>Live map</h1><p>The sales team from their Hub app · updates every 20 seconds · ${d.hours.from}:00–${d.hours.to}:00, not Friday</p></div>
+  <div class="mp-chips"><span class="mp-chip big">${ps.length} sales team</span><span class="mp-chip"><i style="background:${MP_ST.moving[1]}"></i>${c('moving')} moving</span><span class="mp-chip"><i style="background:${MP_ST.still[1]}"></i>${c('still')} at a stop</span><span class="mp-chip"><i style="background:${MP_ST.seen[1]}"></i>${c('moving')+c('still')+c('seen')} seen today</span><span class="mp-chip"><i style="background:${MP_ST.never[1]}"></i>${c('never')} not shared yet</span><span class="mp-chip">${Math.round(ps.reduce((a,p)=>a+(p.km||0),0))} km today</span></div></section>
+  <div class="mp-grid"><aside class="mp-side">${S.mp.sel?mpDayPanel():`<input class="input" id="mp-q" placeholder="Look for a person…" value="${esc(S.mp.q)}" autocomplete="off"><ul class="mp-list">${list.map(mpRow).join('')||'<li class="muted" style="padding:12px">Nobody with the Salesperson role yet.</li>'}</ul>`}
+  <p class="muted mp-note">A phone sends its position only while the Hub app is open and in front, during working hours. Each person is asked once and can see when sharing is on. ${isAdmin()?'Link each person to their Odoo name so their orders show on their route.':''}</p></aside>
+  <div class="mp-mapwrap"><div id="mp-map-slot"></div></div></div>
+  <p class="muted" style="font-size:.78rem">Cars from iTrack are not connected yet.</p>`;
+  const slot=document.getElementById('mp-map-slot');
+  if(keep){slot.replaceWith(keep)}else{const m=document.createElement('div');m.id='mp-map';m.className='mp-map';slot.replaceWith(m);S.mp.map=null}
+  const qi=document.getElementById('mp-q');if(qi)qi.oninput=e=>{S.mp.q=e.target.value;const pos=e.target.selectionStart;mpRender();const n=document.getElementById('mp-q');n.focus();n.setSelectionRange(pos,pos)};
+  document.querySelectorAll('.mp-link').forEach(s=>s.onchange=async()=>{try{await api('POST','/api/data?lt=link',{userId:s.dataset.id,odooName:s.value});const p=ps.find(x=>x.id===s.dataset.id);if(p)p.odooName=s.value;toast('Linked')}catch(e){toast(e.message)}});
+  const di=document.querySelector('.mp-date');if(di)di.onchange=()=>{S.mp.date=di.value;mpLoadDay()};
+}
+function mpPatch(){const side=document.querySelector('.mp-side');if(!side)return;const y=side.scrollTop;mpRender();const s2=document.querySelector('.mp-side');if(s2)s2.scrollTop=y;mpDraw(true)}
+async function mpDraw(keepView){
+  const el=document.getElementById('mp-map');if(!el)return;let L;
+  try{L=await mpLeaflet()}catch(e){el.innerHTML='<div class="empty" style="height:100%"><b>The map could not load</b><span>Check the internet connection. The list still works.</span></div>';return}
+  if(!S.mp.map||S.mp.map.getContainer()!==el){S.mp.map=L.map(el,{zoomControl:true}).setView([30.05,31.24],7);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(S.mp.map);S.mp.layer=L.layerGroup().addTo(S.mp.map);keepView=false}
+  setTimeout(()=>S.mp.map.invalidateSize(),50);
+  if(S.mp.sel){mpDrawDay(!keepView);return}
+  S.mp.layer.clearLayers();const pts=[];
+  for(const p of (S.mp.data.people||[])){if(!p.last)continue;const st=MP_ST[p.status],ll=[p.last.lat,p.last.lng];pts.push(ll);
+    const ic=L.divIcon({className:'',html:`<button class="mp-pin" data-act="mp-person" data-id="${esc(p.id)}" style="--c:${st[1]}" title="${esc(p.name)}">${esc(mpIni(p.name))}</button>`,iconSize:[38,38],iconAnchor:[19,19]});
+    L.marker(ll,{icon:ic}).bindTooltip(`<b>${esc(p.name)}</b><br>${esc(st[0])} · ${esc(mpAgo(p.last.at))}`).addTo(S.mp.layer)}
+  if(!keepView&&pts.length)S.mp.map.fitBounds(pts,{padding:[50,50],maxZoom:13});
+}
+function mpDrawDay(fit){
+  const L=window.L,d=S.mp.day;if(!L||!S.mp.map)return;S.mp.layer.clearLayers();if(!d||!d.path.length)return;
+  const line=d.path.map(x=>[x[0],x[1]]);L.polyline(line,{color:'#B9577D',weight:4,opacity:.85}).addTo(S.mp.layer);
+  L.circleMarker(line[0],{radius:7,color:'#fff',weight:2,fillColor:'#1F9D74',fillOpacity:1}).bindTooltip('Start '+mpT(d.first)).addTo(S.mp.layer);
+  d.stops.forEach((s,i)=>L.marker([s.lat,s.lng],{icon:L.divIcon({className:'',html:`<span class="mp-stop${s.orders.length?' sold':''}">${i+1}</span>`,iconSize:[26,26],iconAnchor:[13,13]})}).bindTooltip(`<b>${s.customer?esc(s.customer.name):'Stop '+(i+1)}</b><br>${mpT(s.from)} – ${mpT(s.to)} · ${s.mins} min${s.orders.length?'<br>Order: '+s.orders.map(o=>esc(o.name)).join(', '):''}`).addTo(S.mp.layer));
+  const e=line[line.length-1];L.circleMarker(e,{radius:8,color:'#fff',weight:3,fillColor:'#B9577D',fillOpacity:1}).bindTooltip('Last '+mpT(d.last.at)).addTo(S.mp.layer);
+  if(fit)S.mp.map.fitBounds(line,{padding:[40,40],maxZoom:16});
+}
