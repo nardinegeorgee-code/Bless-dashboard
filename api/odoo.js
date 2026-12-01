@@ -1,6 +1,6 @@
 import { route, allow, serveCached, sendCached, requireViewer, requireAdmin, odooTabAllowed } from './_lib.js';
-import { loadTargets, saveTarget, monthsIn } from './_targets.js';
-import { loadNotes, saveNote } from './_notes.js';
+import { loadTargets, saveTarget, monthsIn, renameRepTarget } from './_targets.js';
+import { loadNotes, saveNote, renameRepNotes } from './_notes.js';
 import { forecastSections, monthBuyers } from './_forecast.js';
 import { odooConfig, odooVersion, call, sr, nm, nid, fieldsOf, needModel } from './_odoo.js';
 import { parsePeriod, monthPeriod, dayList } from './_period.js';
@@ -543,15 +543,17 @@ function build(tab, cfg, ctx) {
           .sort((a, b) => b.cur.sales - a.cur.sales).slice(0, 40);
         // Monthly target per salesperson (set by the Super Admin); a longer or shorter period scales it by the months it covers.
         let targets = new Map(); try { targets = await loadTargets(); } catch (err) { /* no database: no targets */ }
-        const nMonths = monthsIn(s, e);
+        const nMonths = monthsIn(s, e), currentNames = people.map((p) => p.name);
         for (const p of people) {
           const t = targets.get(p.name) || 0; p.monthlyTarget = t; p.periodTarget = t * nMonths;
           p.targetPct = t ? (p.cur.invoiced / (t * nMonths)) * 100 : null; p.targetLeft = t ? Math.max(0, t * nMonths - p.cur.invoiced) : null; // target is before VAT and is measured on invoiced (untaxed, credit notes off), not on orders
           p.months = p.months.map((m) => ({ ...m, target: t || null, targetPct: t ? (m.invoiced / t) * 100 : null }));
         }
-        for (const [name, t] of targets) if (!people.some((p) => p.name === name)) people.push({ name, distributors: 0, productsCount: 0, cur: { sales: 0, orders: 0, units: 0, invoiced: 0, invoices: 0 }, prev: { sales: 0, orders: 0, units: 0, invoiced: 0, invoices: 0 }, months: [], cities: [], customers: [], products: [], invoices: [], orders: [], breakdown: { plain: true, summary: [], columns: [], rows: [] }, monthlyTarget: t, periodTarget: t * nMonths, targetPct: 0, targetLeft: t * nMonths });
+        for (const [name, t] of targets) if (!people.some((p) => p.name === name)) people.push({ name, orphan: true, distributors: 0, productsCount: 0, cur: { sales: 0, orders: 0, units: 0, invoiced: 0, invoices: 0 }, prev: { sales: 0, orders: 0, units: 0, invoiced: 0, invoices: 0 }, months: [], cities: [], customers: [], products: [], invoices: [], orders: [], breakdown: { plain: true, summary: [], columns: [], rows: [] }, monthlyTarget: t, periodTarget: t * nMonths, targetPct: 0, targetLeft: t * nMonths });
         const used = order.filter((f) => filled[f]).map((f) => `${metaF[f] ? metaF[f].string : f} (${filled[f]} of ${orders.length} orders)`);
-        return { people, empty: 'No confirmed orders in the last 12 months.', source: used.length ? 'Salesperson read from: ' + used.join(', ') + '.' : 'No salesperson is filled in on the orders of the last 12 months.' };
+        // Names saved in the Hub (targets, meeting notes) that no longer match a salesperson in Odoo: offered for moving to the new name.
+        let staleReps = []; try { const nt = await loadNotes(); const set = new Set(targets.keys()); for (const k of Object.keys(nt)) { const r = k.split('|')[1]; if (r) set.add(r); } staleReps = [...set].filter((n) => !currentNames.includes(n)).sort(); } catch (err) { /* no database */ }
+        return { people, currentNames: currentNames.slice().sort(), staleReps, empty: 'No confirmed orders in the last 12 months.', source: used.length ? 'Salesperson read from: ' + used.join(', ') + '.' : 'No salesperson is filled in on the orders of the last 12 months.' };
       }, 'Salesperson is the one on the sales order (and on the invoice). Amounts are before tax. City is taken from the delivery address on the order (the customer address when there is none), and the distributor is the customer on the order. The lists follow the dates you picked; the month chart always shows the last 12 months.'),
   ];
 
@@ -948,6 +950,12 @@ export default route(async (req, res) => {
   if (req.method === 'POST') {
     await requireAdmin(req);
     if (req.body?.action === 'note') { await saveNote(req.body.key, req.body.note); return res.json({ ok: true }); }
+    if (req.body?.action === 'rename-rep') {
+      const from = String(req.body.from || '').trim(), to = String(req.body.to || '').trim();
+      if (!from || !to || from === to) return res.status(400).json({ error: 'Pick the old name and the new name.' });
+      const t = await renameRepTarget(from, to), n = await renameRepNotes(from, to);
+      return res.json({ ok: true, target: t, notes: n });
+    }
     if (req.body?.action !== 'target') return res.status(400).json({ error: 'Unknown action.' });
     await saveTarget(req.body.rep, req.body.amount);
     return res.json({ ok: true });
