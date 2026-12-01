@@ -62,7 +62,7 @@ export function briefSections(cfg, ctx, h) {
   const orders = () => soft('orders', 'Sales orders', async () => {
     let meta = {}; try { meta = await call(cfg, 'sale.order', 'fields_get', [], { attributes: ['string', 'type', 'relation'] }); } catch (err) { /* user_id below */ }
     // Same rule as the Salespeople tab: a field that names the real person wins over Odoo's Salesperson login.
-    const repFields = Object.entries(meta).filter(([k, f]) => ['many2one', 'char', 'selection'].includes(f.type) && f.relation !== 'crm.team' && (k === 'user_id' || /sales\s*-?\s*(person|rep|man|agent)/i.test(String(f.string)))).map(([k]) => k);
+    const repFields = Object.entries(meta).filter(([k, f]) => ['many2one', 'char', 'selection'].includes(f.type) && f.relation !== 'crm.team' && (k === 'user_id' || (/sales\s*-?\s*(person|rep|man|agent)/i.test(String(f.string)) && !/approv|status|state|stage|confirm|check/i.test(String(f.string))))).map(([k]) => k);
     if (!repFields.length) repFields.push('user_id');
     const list = await sr(cfg, 'sale.order', [['state', 'in', ['sale', 'done']], ['date_order', '>=', dt(lookStart)], ['date_order', '<=', dtEnd(e)]], ['name', 'partner_id', ...repFields, 'amount_untaxed', 'amount_total', 'date_order'], { app: 'Sales', limit: 40000 });
     const val = (o, f) => { const v = o[f]; return Array.isArray(v) ? nm(v) : typeof v === 'string' ? v.trim() : ''; };
