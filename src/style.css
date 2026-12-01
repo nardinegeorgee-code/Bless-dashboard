@@ -2502,3 +2502,11 @@ body{margin:0}
 .mp-miss li{display:flex;align-items:center;gap:10px;font-weight:600;font-size:.9rem}
 .mp-miss .mp-av{width:34px;height:34px;display:grid;place-items:center;border-radius:50%;background:var(--card);font-size:.75rem}
 .mp-miss summary{cursor:pointer}
+.lv-live .lv-bar2{gap:6px}.lv-kvs{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
+.mp-role{font-style:normal;font-size:.68rem;font-weight:700;color:var(--muted);background:var(--surface-2);padding:1px 7px;border-radius:999px;margin-left:4px}
+.mp-ini{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:.8rem;background:linear-gradient(135deg,hsl(var(--h) 60% 62%),hsl(calc(var(--h) + 40) 55% 45%))}
+.mp-car{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:var(--c);border:2px solid #fff;box-shadow:0 4px 10px rgba(0,0,0,.35)}
+.mp-av .mp-car{width:42px;height:42px;border-radius:14px}
+.mp-cl{position:absolute;left:38px;top:7px;white-space:nowrap;background:rgba(30,20,30,.82);color:#fff;font:700 11px var(--f-body);padding:2px 7px;border-radius:8px}
+.mp-stop.flag{background:#D64545}.mp-stop.plan{background:#fff;color:#3E7BD6;border-color:#3E7BD6}
+.mp-stops em.neg{color:#D64545}

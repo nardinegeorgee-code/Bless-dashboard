@@ -3,6 +3,7 @@ import { loadTargets, saveTarget, monthsIn, renameRepTarget } from './_targets.j
 import { loadNotes, saveNote, renameRepNotes } from './_notes.js';
 import { forecastSections, monthBuyers } from './_forecast.js';
 import { liveSections } from './_live.js';
+import { blessSections, BLESS_TABS } from './_blessfield.js';
 import { odooConfig, odooVersion, call, sr, nm, nid, fieldsOf, needModel } from './_odoo.js';
 import { parsePeriod, monthPeriod, dayList } from './_period.js';
 import { adSpend, profitTiles } from './_profit.js';
@@ -13,7 +14,7 @@ import { growthSections } from './_growth.js';
 
 const TZ = process.env.DASHBOARD_TZ || 'Africa/Cairo';
 
-const TABS = ['live', 'brief', 'suppliers', 'raw', 'packaging', 'finished', 'inventory', 'sales', 'distributors', 'people', 'growth', 'forecast', 'profit', 'in', 'out', 'trial', 'pnl', 'balance', 'hr'];
+const TABS = ['live', 'org', 'visits', 'customers', 'delivery', 'deals', 'quality', 'online', 'app', 'brief', 'suppliers', 'raw', 'packaging', 'finished', 'inventory', 'sales', 'distributors', 'people', 'growth', 'forecast', 'profit', 'in', 'out', 'trial', 'pnl', 'balance', 'hr'];
 const pad = (n) => String(n).padStart(2, '0');
 const n0 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const pct = (a, b) => (b ? (a / b) * 100 : 0);
@@ -146,7 +147,8 @@ function build(tab, cfg, ctx) {
 
   if (tab === 'growth') return growthSections(cfg, ctx, { section });
   if (tab === 'forecast') return forecastSections(cfg, ctx, { section, kindP });
-  if (tab === 'live') return liveSections(cfg, { section }, ctx.lvm === 'prev');
+  if (BLESS_TABS.includes(tab)) return blessSections(tab, cfg, ctx, { section, tile });
+  if (tab === 'live') return liveSections(cfg, { section }, ctx.lvm === 'prev', ctx.lvx);
   if (tab === 'brief') return briefSections(cfg, ctx, { section, tile, bd, COL, costsOf, daily, sum, pct, n0, dt, dtEnd });
 
   const products = () => once('products', async () => {
@@ -405,7 +407,7 @@ function build(tab, cfg, ctx) {
   // Which order fields name the salesperson (Odoo's Salesperson, or a custom Sales Representative field).
   const repFieldsOf = () => once('repFields', async () => {
     let meta = {}; try { meta = await call(cfg, 'sale.order', 'fields_get', [], { attributes: ['string', 'type', 'relation'] }); } catch (err) { /* user_id below */ }
-    const f = Object.entries(meta).filter(([k, x]) => ['many2one', 'char', 'selection'].includes(x.type) && x.relation !== 'crm.team' && (k === 'user_id' || (/sales\s*-?\s*(person|rep|man|agent)/i.test(String(x.string)) && !/approv|status|state|stage|confirm|check/i.test(String(x.string))))).map(([k]) => k);
+    const f = Object.entries(meta).filter(([k, x]) => ['many2one', 'char', 'selection'].includes(x.type) && x.relation !== 'crm.team' && (k === 'user_id' || (/sales\s*-?\s*(person|rep|man|agent)/i.test(String(x.string)) && !/approv|status|state|stage|confirm|check|manag|leader|customer|partner|current/i.test(String(x.string))))).map(([k]) => k);
     return f.length ? f : ['user_id'];
   });
   /* ---------- Sales: distributors and salespeople ---------- */
@@ -474,7 +476,7 @@ function build(tab, cfg, ctx) {
         // Which field holds the salesperson? Odoo's own "Salesperson" is user_id, but shops often add their own, so look at every
         // "who sold it" field on the order and use the ones that are actually filled in.
         let metaF = {}; try { metaF = await call(cfg, 'sale.order', 'fields_get', [], { attributes: ['string', 'type', 'relation'] }); } catch (err) { /* user_id below */ }
-        const repFields = Object.entries(metaF).filter(([k, f]) => ['many2one', 'char', 'selection'].includes(f.type) && f.relation !== 'crm.team' && (k === 'user_id' || (/sales\s*-?\s*(person|rep|man|agent)/i.test(String(f.string)) && !/approv|status|state|stage|confirm|check/i.test(String(f.string))))).map(([k]) => k);
+        const repFields = Object.entries(metaF).filter(([k, f]) => ['many2one', 'char', 'selection'].includes(f.type) && f.relation !== 'crm.team' && (k === 'user_id' || (/sales\s*-?\s*(person|rep|man|agent)/i.test(String(f.string)) && !/approv|status|state|stage|confirm|check|manag|leader|customer|partner|current/i.test(String(f.string))))).map(([k]) => k);
         if (!repFields.length) repFields.push('user_id');
         const [orders, lines, invs] = await Promise.all([
           sr(cfg, 'sale.order', [['state', 'in', ['sale', 'done']], ['date_order', '>=', dt(start)]], ['name', 'partner_id', 'partner_shipping_id', ...repFields, 'amount_untaxed', 'date_order'], { app: 'Sales', limit: 30000 }).catch(() => sr(cfg, 'sale.order', [['state', 'in', ['sale', 'done']], ['date_order', '>=', dt(start)]], ['name', 'partner_id', ...repFields, 'amount_untaxed', 'date_order'], { app: 'Sales', limit: 30000 })),
@@ -987,7 +989,7 @@ export default route(async (req, res) => {
   const month = per.to.slice(0, 7);
   const today = new Date().toISOString().slice(0, 10);
   // monthLabel is the name every card title uses; it now holds the label of whatever dates were chosen
-  const ctx = { lvm: String(req.query.lvm || ''), month, monthLabel: per.label, compareText: per.compareText, s: per.from, e: per.to, ps: per.compare.from, pe: per.compare.to, today };
+  const ctx = { lvm: String(req.query.lvm || ''), lvx: String(req.query.lvx || ''), month, monthLabel: per.label, compareText: per.compareText, s: per.from, e: per.to, ps: per.compare.from, pe: per.compare.to, today };
 
   let info = { version: '', company: '', currency: '' };
   const version = await odooVersion(cfg).catch(() => null);   // unreachable server: let the first real call explain
