@@ -224,7 +224,7 @@ function build(tab, cfg, ctx) {
   ];
 
   const invoices = (types, extra = []) => sr(cfg, 'account.move', [['move_type', 'in', types], ['state', '=', 'posted'], ...extra],
-    ['name', 'partner_id', 'move_type', 'invoice_date', 'invoice_date_due', 'amount_total_signed', 'amount_residual_signed', 'amount_residual', 'payment_state'], { app: 'Accounting', limit: 20000 });
+    ['name', 'partner_id', 'move_type', 'invoice_date', 'invoice_date_due', 'amount_total_signed', 'amount_residual_signed', 'amount_residual', 'payment_state', 'invoice_user_id'], { app: 'Accounting', limit: 20000 });
   const sign = (m) => (m.move_type === 'out_refund' || m.move_type === 'in_refund' ? -1 : 1);
   const amt = (m) => sign(m) * Math.abs(n0(m.amount_total_signed));
   const resid = (m) => Math.abs(n0(m.amount_residual_signed ?? m.amount_residual));
@@ -632,7 +632,7 @@ function build(tab, cfg, ctx) {
 
   if (tab === 'sales') return [
     section('kpi', `Sales in ${ctx.monthLabel}`, 'kpi', async () => {
-      const so = (a, b, st) => sr(cfg, 'sale.order', [['state', 'in', st], ['date_order', '>=', dt(a)], ['date_order', '<=', dtEnd(b)]], ['name', 'partner_id', 'amount_total', 'date_order'], { app: 'Sales', limit: 20000 });
+      const so = (a, b, st) => sr(cfg, 'sale.order', [['state', 'in', st], ['date_order', '>=', dt(a)], ['date_order', '<=', dtEnd(b)]], ['name', 'partner_id', 'amount_total', 'date_order', 'user_id'], { app: 'Sales', limit: 20000 });
       const [cur, prev, quotes, inv, pinv, open] = await Promise.all([
         so(s, e, ['sale', 'done']), so(ps, pe, ['sale', 'done']), so(s, e, ['draft', 'sent']),
         invoices(['out_invoice', 'out_refund'], [['invoice_date', '>=', s], ['invoice_date', '<=', e]]), invoices(['out_invoice', 'out_refund'], [['invoice_date', '>=', ps], ['invoice_date', '<=', pe]]),
@@ -640,18 +640,20 @@ function build(tab, cfg, ctx) {
       ]);
       const overdue = open.filter((m) => m.invoice_date_due && m.invoice_date_due < today);
       const total = sum(cur, 'amount_total'), days = (d) => Math.max(0, Math.round((Date.parse(today) - Date.parse(d)) / 86400000));
-      const byCust = groupBy(cur, (o) => nm(o.partner_id) || 'Unknown', () => ({ orders: 0, value: 0 }), (g, o) => { g.orders++; g.value += n0(o.amount_total); }).sort((a, b) => b.value - a.value).map((g) => ({ ...g, share: total ? pct(g.value, total) : null }));
-      const invLine = (m) => ({ name: m.name, customer: nm(m.partner_id) || 'Unknown', date: m.invoice_date || '–', amount: amt(m) });
-      const owedLine = (m) => ({ name: m.name, customer: nm(m.partner_id) || 'Unknown', due: m.invoice_date_due || '–', owed: resid(m), late: m.invoice_date_due ? days(m.invoice_date_due) : 0 });
-      const owedCols = [COL.name('Invoice'), COL.str('customer', 'Customer'), COL.str('due', 'Due'), COL.money('owed', 'Still owed'), { key: 'late', label: 'Days late', fmt: 'days' }];
+      const rep = (o) => nm(o.user_id) || 'No salesperson';
+      const byCust = groupBy(cur, (o) => nm(o.partner_id) || 'Unknown', () => ({ orders: 0, value: 0, reps: {} }), (g, o) => { g.orders++; g.value += n0(o.amount_total); g.reps[rep(o)] = (g.reps[rep(o)] || 0) + n0(o.amount_total); }).sort((a, b) => b.value - a.value)
+        .map(({ reps, ...g }) => ({ ...g, rep: Object.entries(reps).sort((a, b) => b[1] - a[1]).map(([r]) => r).join(', '), share: total ? pct(g.value, total) : null }));
+      const invLine = (m) => ({ name: m.name, customer: nm(m.partner_id) || 'Unknown', rep: nm(m.invoice_user_id) || 'No salesperson', date: m.invoice_date || '–', amount: amt(m) });
+      const owedLine = (m) => ({ name: m.name, customer: nm(m.partner_id) || 'Unknown', rep: nm(m.invoice_user_id) || 'No salesperson', due: m.invoice_date_due || '–', owed: resid(m), late: m.invoice_date_due ? days(m.invoice_date_due) : 0 });
+      const owedCols = [COL.name('Invoice'), COL.str('customer', 'Customer'), COL.str('rep', 'Salesperson'), COL.str('due', 'Due'), COL.money('owed', 'Still owed'), { key: 'late', label: 'Days late', fmt: 'days' }];
       return { tiles: [
         tile('Confirmed orders', cur.length, 'int', { prev: (await so(ps, pe, ['sale', 'done'])).length, daily: daily(ctx, cur, prev, (o) => o.date_order, () => 1),
-          breakdown: bd([{ l: 'Customers', v: byCust.length, f: 'int' }, { l: 'Average order', v: cur.length ? total / cur.length : 0, f: 'money' }], [COL.name('Order'), COL.str('customer', 'Customer'), COL.str('date', 'Date'), COL.money('value', 'Value')], cur.slice().sort((a, b) => n0(b.amount_total) - n0(a.amount_total)).map((o) => ({ name: o.name, customer: nm(o.partner_id) || 'Unknown', date: String(o.date_order).slice(0, 10), value: n0(o.amount_total) }))) }),
+          breakdown: bd([{ l: 'Customers', v: byCust.length, f: 'int' }, { l: 'Average order', v: cur.length ? total / cur.length : 0, f: 'money' }], [COL.name('Order'), COL.str('customer', 'Customer'), COL.str('rep', 'Salesperson'), COL.str('date', 'Date'), COL.money('value', 'Value')], cur.slice().sort((a, b) => n0(b.amount_total) - n0(a.amount_total)).map((o) => ({ name: o.name, customer: nm(o.partner_id) || 'Unknown', rep: rep(o), date: String(o.date_order).slice(0, 10), value: n0(o.amount_total) }))) }),
         tile('Order value', total, 'money', { prev: sum(prev, 'amount_total'), daily: daily(ctx, cur, prev, (o) => o.date_order, (o) => n0(o.amount_total)),
-          breakdown: bd([{ l: 'Customers', v: byCust.length, f: 'int' }, { l: 'Orders', v: cur.length, f: 'int' }, { l: 'Average order', v: cur.length ? total / cur.length : 0, f: 'money' }], [COL.name('Customer'), COL.int('orders', 'Orders'), COL.money('value', 'Order value'), COL.pct('share', 'Share')], byCust) }),
-        tile('Open quotations', quotes.length, 'int', { sub: 'worth ' + Math.round(sum(quotes, 'amount_total')).toLocaleString(), breakdown: bd([{ l: 'Total value', v: sum(quotes, 'amount_total'), f: 'money' }], [COL.name('Quotation'), COL.str('customer', 'Customer'), COL.str('date', 'Date'), COL.money('value', 'Value')], quotes.slice().sort((a, b) => n0(b.amount_total) - n0(a.amount_total)).map((o) => ({ name: o.name, customer: nm(o.partner_id) || 'Unknown', date: String(o.date_order).slice(0, 10), value: n0(o.amount_total) }))) }),
+          breakdown: bd([{ l: 'Customers', v: byCust.length, f: 'int' }, { l: 'Orders', v: cur.length, f: 'int' }, { l: 'Average order', v: cur.length ? total / cur.length : 0, f: 'money' }], [COL.name('Customer'), COL.str('rep', 'Salesperson'), COL.int('orders', 'Orders'), COL.money('value', 'Order value'), COL.pct('share', 'Share')], byCust) }),
+        tile('Open quotations', quotes.length, 'int', { sub: 'worth ' + Math.round(sum(quotes, 'amount_total')).toLocaleString(), breakdown: bd([{ l: 'Total value', v: sum(quotes, 'amount_total'), f: 'money' }], [COL.name('Quotation'), COL.str('customer', 'Customer'), COL.str('rep', 'Salesperson'), COL.str('date', 'Date'), COL.money('value', 'Value')], quotes.slice().sort((a, b) => n0(b.amount_total) - n0(a.amount_total)).map((o) => ({ name: o.name, customer: nm(o.partner_id) || 'Unknown', rep: rep(o), date: String(o.date_order).slice(0, 10), value: n0(o.amount_total) }))) }),
         tile('Invoiced', sum(inv, amt), 'money', { prev: sum(pinv, amt), daily: daily(ctx, inv, pinv, (m) => m.invoice_date, amt),
-          breakdown: bd([{ l: 'Invoices', v: inv.length, f: 'int' }], [COL.name('Invoice'), COL.str('customer', 'Customer'), COL.str('date', 'Date'), COL.money('amount', 'Amount')], inv.map(invLine).sort((a, b) => b.amount - a.amount)) }),
+          breakdown: bd([{ l: 'Invoices', v: inv.length, f: 'int' }], [COL.name('Invoice'), COL.str('customer', 'Customer'), COL.str('rep', 'Salesperson'), COL.str('date', 'Date'), COL.money('amount', 'Amount')], inv.map(invLine).sort((a, b) => b.amount - a.amount)) }),
         tile('Waiting to be paid', sum(open, resid), 'money', { goodDown: true, sub: open.length + ' invoices · ' + (open.length - overdue.length) + ' not yet due (' + fmtN(sum(open, resid) - sum(overdue, resid)) + ')', breakdown: bd([{ l: 'Open invoices', v: open.length, f: 'int' }, { l: 'Overdue', v: sum(overdue, resid), f: 'money' }, { l: 'Not yet due', v: sum(open, resid) - sum(overdue, resid), f: 'money' }], owedCols, open.map(owedLine).sort((a, b) => b.owed - a.owed)) }),
       ] };
     }),
