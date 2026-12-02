@@ -121,7 +121,16 @@ export async function catalog(req, res) {
     return res.json({ ok: true, key });
   }
 
-  const [od, rows] = await Promise.all([odooProducts(req.query.fresh === '1'), q`SELECT * FROM catalog_items`]);
+  const { od, items } = await catalogItems(req.query.fresh === '1');
+  const shown = (admin ? items : items.filter((i) => !i.hidden)).sort((a, b) => a.name.localeCompare(b.name));
+  res.json({ lines: LINES, items: shown, canEdit: admin, currency: od.currency || '', warn: od.warn || '' });
+}
+
+/** The catalogue's products (Odoo's, with the lines and extras kept here), for other pages such as the price list. */
+export async function catalogItems(fresh) {
+  let rows = [];
+  const od = await odooProducts(!!fresh);
+  try { rows = await db()`SELECT * FROM catalog_items`; } catch (e) { rows = []; }
   const extra = new Map(rows.map((r) => [r.key, r]));
   const merge = (base, r) => {
     const auto = guessLine(base.name);
@@ -129,6 +138,5 @@ export async function catalog(req, res) {
   };
   const items = od.list.map((p) => merge(p, extra.get(p.key)));
   for (const r of rows) if (/^c/.test(r.key)) items.push(merge({ key: r.key, pid: null, custom: true, name: r.name || 'Unnamed product', code: r.code || '', barcode: r.barcode || '', price: 0, group: '', odooDesc: '', img: '' }, r));
-  const shown = (admin ? items : items.filter((i) => !i.hidden)).sort((a, b) => a.name.localeCompare(b.name));
-  res.json({ lines: LINES, items: shown, canEdit: admin, currency: od.currency || '', warn: od.warn || '' });
+  return { od, items };
 }
