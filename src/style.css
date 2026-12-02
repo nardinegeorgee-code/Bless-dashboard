@@ -2588,3 +2588,12 @@ body{margin:0}
 .po-edit table{min-width:0}
 @media (max-width:1000px){.po-chans{grid-template-columns:1fr 1fr}.po-rules{grid-template-columns:1fr}.po-hero{grid-template-columns:1fr}}
 @media (max-width:620px){.po-cards{grid-template-columns:1fr}.po-chips,.po-big{grid-template-columns:1fr 1fr 1fr}.po-hk{grid-template-columns:1fr 1fr}.po-pay{grid-template-columns:1fr}.po-chans{grid-template-columns:1fr}}
+/* ---------- Price list ---------- */
+.pr-hero{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:center}.pr-hero h2{margin:4px 0 8px}
+.pr-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.pr-bar .input{min-width:160px}
+.pr-table th.pr-sh{white-space:normal;line-height:1.3;min-width:96px}.pr-table th small{display:block;text-transform:none;letter-spacing:0;font-size:.68rem;color:var(--accent-text,#7A2F64)}
+.pr-table td small{display:block;font-size:.7rem;color:var(--muted)}.pr-table td.num small{color:#1F9D74}
+.pr-table .pr-bc{font-family:var(--f-mono);font-size:.8rem;white-space:nowrap}
+.pr-table .pr-grp td{background:var(--surface-2);font-weight:800;font-size:.8rem;text-transform:uppercase;letter-spacing:.05em}.pr-table .pr-grp small{color:var(--muted);font-weight:600;margin-left:6px}
+.pr-table td.pr-flat{font-size:.8rem;color:var(--muted)}.pr-table tr.pr-bonus td:first-child{border-left:3px solid #B9577D}
+@media (max-width:900px){.pr-hero{grid-template-columns:1fr}}

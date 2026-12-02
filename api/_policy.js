@@ -59,6 +59,7 @@ export const DEFAULT_POLICY = {
     { name: 'Shea', price: 100 }, { name: 'Activator', price: 100 }, { name: 'Argan', price: 100 }, { name: 'Shower & Go (6 offers)', price: 130 },
   ],
   districts: {},
+  bonusItems: {},
 };
 
 /* ---------- storage ---------- */
@@ -94,7 +95,7 @@ export function clean(p) {
     total: num(p.total, d.total), channels, people, kpi, pay,
     trader: ladder(p.trader, d.trader, slab), pharmacy: ladder(p.pharmacy, d.pharmacy, slab),
     offers: arr(p.offers, d.offers).map((o) => ({ name: txt(o.name, 60), price: num(o.price) })).filter((o) => o.name),
-    districts,
+    districts, bonusItems: Object.fromEntries(Object.entries(p.bonusItems || {}).slice(0, 2000).filter(([k]) => /^(o\d+|c[a-z0-9]+)$/.test(k)).map(([k, v]) => [k, !!v])),
   };
 }
 export async function savePolicy(m, data, by) {
@@ -292,4 +293,28 @@ export async function buildPolicy(cfg, month) {
 
 export function policySections(cfg, ctx, { section }) {
   return [section('policy', 'Sales plan & KPIs', 'policy', () => buildPolicy(cfg, ctx.pm))];
+}
+
+/* ---------- Price list (Odoo › Sales › Price list) ---------- */
+/** The bonus items of the December policy: shower gels, hair gels, shea and argan leave-in cream 180 ml, shea and argan
+    leave-in cream sachets 35 ml, shampoo sachets 10 ml. Offers, kits and bundles are never bonus items. */
+export function isBonusDefault(name, line) {
+  const x = String(name || '').toUpperCase();
+  if (line === 'Offers and bundles' || /OFFER|\bKIT\b|\+|BUNDLE/.test(x)) return false;
+  if (/SHOWER GEL/.test(x)) return true;
+  if (/HAIR GEL/.test(x)) return true;
+  if (/LEAVE IN CREAM/.test(x) && /SHEA|ARGAN/.test(x) && /\b180 ?ML/.test(x) && /JAR/.test(x)) return true;
+  if (/LEAVE IN CREAM/.test(x) && /SHEA|ARGAN/.test(x) && /\b35 ?ML/.test(x)) return true;
+  if (/SHAMPOO/.test(x) && /\b10 ?ML/.test(x)) return true;
+  return false;
+}
+export async function buildPrices(month, catalogItems) {
+  const today = todayC(), m = /^\d{4}-(0[1-9]|1[0-2])$/.test(month || '') ? month : today.slice(0, 7);
+  const [ld, cat] = await Promise.all([loadPolicy(m), catalogItems()]);
+  const pol = ld.policy;
+  const items = cat.items.filter((i) => !i.hidden).map((i) => {
+    const set = pol.bonusItems[i.key], auto = isBonusDefault(i.name, i.line);
+    return { key: i.key, name: i.name, code: i.code, barcode: i.barcode, price: i.price, line: i.line, bonus: set === undefined ? auto : set, bonusAuto: auto, offer: i.line === 'Offers and bundles' };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+  return { month: m, items, policy: pol, own: ld.own, savedFrom: ld.from, currency: cat.od.currency || '', warn: cat.od.warn || '', months: Array.from({ length: 7 }, (_, i) => mAdd(today.slice(0, 7), i - 4)) };
 }

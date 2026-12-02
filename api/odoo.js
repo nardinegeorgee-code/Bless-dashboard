@@ -5,19 +5,19 @@ import { forecastSections, monthBuyers } from './_forecast.js';
 import { liveSections } from './_live.js';
 import { planSections, savePlan } from './_plan.js';
 import { portfolioSection } from './_portfolio.js';
-import { policySections, savePolicy } from './_policy.js';
+import { policySections, savePolicy, buildPrices } from './_policy.js';
 import { blessSections, BLESS_TABS } from './_blessfield.js';
 import { odooConfig, odooVersion, call, sr, nm, nid, fieldsOf, needModel } from './_odoo.js';
 import { parsePeriod, monthPeriod, dayList } from './_period.js';
 import { adSpend, profitTiles } from './_profit.js';
 import { shopConfig, fetchSkuImages } from './_shopify.js';
 import { briefSections } from './_brief.js';
-import { catalog } from './_catalog.js';
+import { catalog, catalogItems } from './_catalog.js';
 import { growthSections } from './_growth.js';
 
 const TZ = process.env.DASHBOARD_TZ || 'Africa/Cairo';
 
-const TABS = ['policy', 'live', 'plan', 'org', 'visits', 'customers', 'delivery', 'deals', 'quality', 'online', 'app', 'gifts', 'make', 'eta', 'brief', 'suppliers', 'raw', 'packaging', 'finished', 'inventory', 'sales', 'distributors', 'people', 'growth', 'forecast', 'profit', 'in', 'out', 'trial', 'pnl', 'balance', 'hr'];
+const TABS = ['policy', 'prices', 'live', 'plan', 'org', 'visits', 'customers', 'delivery', 'deals', 'quality', 'online', 'app', 'gifts', 'make', 'eta', 'brief', 'suppliers', 'raw', 'packaging', 'finished', 'inventory', 'sales', 'distributors', 'people', 'growth', 'forecast', 'profit', 'in', 'out', 'trial', 'pnl', 'balance', 'hr'];
 const pad = (n) => String(n).padStart(2, '0');
 const n0 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const pct = (a, b) => (b ? (a / b) * 100 : 0);
@@ -152,6 +152,7 @@ function build(tab, cfg, ctx) {
   if (tab === 'forecast') return forecastSections(cfg, ctx, { section, kindP });
   if (tab === 'plan') return planSections(cfg, { section });
   if (tab === 'policy') return policySections(cfg, ctx, { section });
+  if (tab === 'prices') return [section('prices', 'Price list', 'prices', () => buildPrices(ctx.pm, catalogItems))];
   if (BLESS_TABS.includes(tab)) return blessSections(tab, cfg, ctx, { section, tile });
   if (tab === 'live') return liveSections(cfg, { section }, ctx.lvm === 'prev', ctx.lvx);
   if (tab === 'brief') return briefSections(cfg, ctx, { section, tile, bd, COL, costsOf, daily, sum, pct, n0, dt, dtEnd });
@@ -959,7 +960,7 @@ export default route(async (req, res) => {
   if (req.query.catalog) return catalog(req, res); // the product catalogue is open to the whole team
   if (req.method === 'POST') {
     const me = await requireAdmin(req);
-    await dropCopies('odoo', '%tab=' + (req.body?.action === 'plan-save' ? 'plan' : req.body?.action === 'policy-save' ? 'policy' : req.body?.action === 'note' ? 'growth' : '') + '%'); // what a change shows on is read fresh next time
+    await dropCopies('odoo', '%tab=' + (req.body?.action === 'plan-save' ? 'plan' : req.body?.action === 'policy-save' ? 'p%' : req.body?.action === 'note' ? 'growth' : '') + '%'); // what a change shows on is read fresh next time
     if (req.body?.action === 'plan-save') { const rep = String(req.body.rep || '').trim().slice(0, 120); if (!rep) return res.status(400).json({ error: 'Pick a person.' }); const n = await savePlan(rep, req.body.months, me && me.username); return res.json({ ok: true, saved: n }); }
     if (req.body?.action === 'policy-save') { const p = await savePolicy(String(req.body.month || ''), req.body.policy, me && me.username); return res.json({ ok: true, policy: p }); }
     if (req.body?.action === 'note') { await saveNote(req.body.key, req.body.note); return res.json({ ok: true }); }
