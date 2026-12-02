@@ -1426,10 +1426,10 @@ function dashCSV(){
 }
 
 /* ---------- Shopify dashboard ---------- */
-async function loadShop(){
+async function loadShop(fresh){
   if(S.an.tab!=='overview')return loadAn();
   const sh=S.shop;sh.loading=true;sh.err='';renderShop();
-  try{sh.data=await api('GET','/api/shopify?'+perQuery())}
+  try{sh.data=await api('GET','/api/shopify?'+perQuery()+(fresh?'&refresh=1':''))}
   catch(e){sh.err=e.message}
   sh.loading=false;renderShop();
 }
@@ -1437,7 +1437,7 @@ async function runSync(){
   const sh=S.shop;if(sh.syncing)return;sh.syncing=true;sh.syncMsg='Starting…';sh.err='';renderShop();
   try{
     for(let i=0;i<300;i++){const j=await api('POST','/api/shopify-sync');sh.syncMsg=j.message||'';renderShop();if(j.done)break}
-    sh.syncing=false;await loadShop();toast('Shopify data synced');
+    sh.syncing=false;await loadShop(true);toast('Shopify data synced');
   }catch(e){sh.err=e.message;sh.syncing=false;renderShop()}
 }
 const fmtNum=n=>Math.round(n).toLocaleString();

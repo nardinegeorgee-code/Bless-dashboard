@@ -1,4 +1,4 @@
-import { route, allow, HttpError, requireAdmin } from './_lib.js';
+import { route, allow, HttpError, requireAdmin, dropCopies } from './_lib.js';
 import { ensureShopSchema, syncChunk } from './_shopify.js';
 import { syncAll, cairoSixPm } from './_sync.js';
 
@@ -17,5 +17,7 @@ export default route(async (req, res) => {
     if (req.body && req.body.all) return res.json(await syncAll({ kind: 'manual' }));
   }
   await ensureShopSchema();
-  res.json(await syncChunk());
+  const out = await syncChunk();
+  if (out.done) await dropCopies('shop'); // the Shopify page's saved copy is old now: the next view reads the new data
+  res.json(out);
 });
