@@ -2597,3 +2597,4 @@ body{margin:0}
 .pr-table .pr-grp td{background:var(--surface-2);font-weight:800;font-size:.8rem;text-transform:uppercase;letter-spacing:.05em}.pr-table .pr-grp small{color:var(--muted);font-weight:600;margin-left:6px}
 .pr-table td.pr-flat{font-size:.8rem;color:var(--muted)}.pr-table tr.pr-bonus td:first-child{border-left:3px solid #B9577D}
 @media (max-width:900px){.pr-hero{grid-template-columns:1fr}}
+.po-hk small .lv-pill{white-space:normal}.po-hk>div{min-width:0}
