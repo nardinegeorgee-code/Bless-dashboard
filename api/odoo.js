@@ -5,6 +5,7 @@ import { forecastSections, monthBuyers } from './_forecast.js';
 import { liveSections } from './_live.js';
 import { planSections, savePlan } from './_plan.js';
 import { portfolioSection } from './_portfolio.js';
+import { policySections, savePolicy } from './_policy.js';
 import { blessSections, BLESS_TABS } from './_blessfield.js';
 import { odooConfig, odooVersion, call, sr, nm, nid, fieldsOf, needModel } from './_odoo.js';
 import { parsePeriod, monthPeriod, dayList } from './_period.js';
@@ -16,7 +17,7 @@ import { growthSections } from './_growth.js';
 
 const TZ = process.env.DASHBOARD_TZ || 'Africa/Cairo';
 
-const TABS = ['live', 'plan', 'org', 'visits', 'customers', 'delivery', 'deals', 'quality', 'online', 'app', 'gifts', 'make', 'eta', 'brief', 'suppliers', 'raw', 'packaging', 'finished', 'inventory', 'sales', 'distributors', 'people', 'growth', 'forecast', 'profit', 'in', 'out', 'trial', 'pnl', 'balance', 'hr'];
+const TABS = ['policy', 'live', 'plan', 'org', 'visits', 'customers', 'delivery', 'deals', 'quality', 'online', 'app', 'gifts', 'make', 'eta', 'brief', 'suppliers', 'raw', 'packaging', 'finished', 'inventory', 'sales', 'distributors', 'people', 'growth', 'forecast', 'profit', 'in', 'out', 'trial', 'pnl', 'balance', 'hr'];
 const pad = (n) => String(n).padStart(2, '0');
 const n0 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const pct = (a, b) => (b ? (a / b) * 100 : 0);
@@ -150,6 +151,7 @@ function build(tab, cfg, ctx) {
   if (tab === 'growth') return growthSections(cfg, ctx, { section });
   if (tab === 'forecast') return forecastSections(cfg, ctx, { section, kindP });
   if (tab === 'plan') return planSections(cfg, { section });
+  if (tab === 'policy') return policySections(cfg, ctx, { section });
   if (BLESS_TABS.includes(tab)) return blessSections(tab, cfg, ctx, { section, tile });
   if (tab === 'live') return liveSections(cfg, { section }, ctx.lvm === 'prev', ctx.lvx);
   if (tab === 'brief') return briefSections(cfg, ctx, { section, tile, bd, COL, costsOf, daily, sum, pct, n0, dt, dtEnd });
@@ -957,8 +959,9 @@ export default route(async (req, res) => {
   if (req.query.catalog) return catalog(req, res); // the product catalogue is open to the whole team
   if (req.method === 'POST') {
     const me = await requireAdmin(req);
-    await dropCopies('odoo', '%tab=' + (req.body?.action === 'plan-save' ? 'plan' : req.body?.action === 'note' ? 'growth' : '') + '%'); // what a change shows on is read fresh next time
+    await dropCopies('odoo', '%tab=' + (req.body?.action === 'plan-save' ? 'plan' : req.body?.action === 'policy-save' ? 'policy' : req.body?.action === 'note' ? 'growth' : '') + '%'); // what a change shows on is read fresh next time
     if (req.body?.action === 'plan-save') { const rep = String(req.body.rep || '').trim().slice(0, 120); if (!rep) return res.status(400).json({ error: 'Pick a person.' }); const n = await savePlan(rep, req.body.months, me && me.username); return res.json({ ok: true, saved: n }); }
+    if (req.body?.action === 'policy-save') { const p = await savePolicy(String(req.body.month || ''), req.body.policy, me && me.username); return res.json({ ok: true, policy: p }); }
     if (req.body?.action === 'note') { await saveNote(req.body.key, req.body.note); return res.json({ ok: true }); }
     if (req.body?.action === 'rename-rep') {
       const from = String(req.body.from || '').trim(), to = String(req.body.to || '').trim();
@@ -995,7 +998,7 @@ export default route(async (req, res) => {
   const month = per.to.slice(0, 7);
   const today = new Date().toISOString().slice(0, 10);
   // monthLabel is the name every card title uses; it now holds the label of whatever dates were chosen
-  const ctx = { lvm: String(req.query.lvm || ''), lvx: String(req.query.lvx || ''), month, monthLabel: per.label, compareText: per.compareText, s: per.from, e: per.to, ps: per.compare.from, pe: per.compare.to, today };
+  const ctx = { pm: /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.pm || '')) ? String(req.query.pm) : '', lvm: String(req.query.lvm || ''), lvx: String(req.query.lvx || ''), month, monthLabel: per.label, compareText: per.compareText, s: per.from, e: per.to, ps: per.compare.from, pe: per.compare.to, today };
 
   let info = { version: '', company: '', currency: '' };
   const version = await odooVersion(cfg).catch(() => null);   // unreachable server: let the first real call explain
