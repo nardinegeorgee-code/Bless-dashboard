@@ -187,7 +187,9 @@ function repDetail(r) {
   else {
     const all = r.prods, per = 12, pages = Math.ceil(all.length / per), list = R.prodAll ? all.slice(R.prodPage * per, R.prodPage * per + per) : all.slice(0, 10), top10 = sum(all.slice(0, 10), (x) => x.v), other = r.prodTotal - top10;
     body = `<div class="rv-tools">${seg('prodAll', R.prodAll ? 1 : 0, [[0, 'Top 10'], [1, 'All products']])}<span class="muted">${r.nProducts} products · top 10 = ${e(pc(r.prodTotal ? top10 / r.prodTotal : 0))} of their product sales</span></div>
-      <div class="rv-hbs-list">${list.map((x) => hbar(r.prodTotal ? x.v / r.prodTotal : 0, e(x.p), `${e(M(x.v))} · ${e(pc(r.prodTotal ? x.v / r.prodTotal : 0, 1))}`, `${int(x.u)} units · ${e(x.g)}`)).join('')}
+      <div class="rv-hbs-list">${list.map((x) => { const key = r.rep + '|' + x.p, open = R.byOpen === key, by = x.by || [], show = open ? by : by.slice(0, 3);
+        return `<div class="rv-prow">${hbar(r.prodTotal ? x.v / r.prodTotal : 0, e(x.p), `${e(M(x.v))} · ${e(pc(r.prodTotal ? x.v / r.prodTotal : 0, 1))}`, `${int(x.u)} units · ${e(x.g)}`)}
+          <div class="rv-by"><span class="rv-byl">${by.length} distributor${by.length === 1 ? '' : 's'}</span>${show.map((d) => `<span class="rv-byc" title="${e(d.c)}: ${int(d.u)} units, ${e(money(d.v))}"><b><bdi>${e(d.c)}</bdi></b> <span dir="ltr">${int(d.u)} units · ${e(M(d.v))}</span></span>`).join('')}${by.length > 3 ? `<button type="button" class="rv-link" data-rv="byOpen" data-v="${e(key)}">${open ? 'Show fewer' : `+${by.length - 3} more`}</button>` : ''}</div></div>`; }).join('')}
       ${!R.prodAll && other > 0 ? hbar(other / r.prodTotal, 'All other products', `${e(M(other))} · ${e(pc(other / r.prodTotal, 1))}`) : ''}</div>${R.prodAll ? pager('prodPage', R.prodPage, pages) : ''}`;
   }
   return card(r.rep + (r.old ? ' (old team)' : '') + ' · ' + label, `${mbar}${r.none ? '<p class="muted">No orders in the months picked.</p>' : ''}<div class="rv-tiles sm">${tile('Sales', 'EGP ' + M(r.sales))}${tile('Orders', int(r.orders), `${int(r.invoiced)} fully invoiced (${pc(r.orders ? r.invoiced / r.orders : 0)})`)}${tile('Customers', int(r.customers))}${tile('Products sold', int(r.nProducts))}</div>${tabs}${body}`, `<button class="btn sm" data-rv="rep" data-v="">Close</button>`,
@@ -343,6 +345,7 @@ document.addEventListener('click', (ev) => {
   else if (a === 'treeBy') { R.treeBy = v; R.treePage = 0; }
   else if (a === 'grp') { R.grp = v; R.treePage = 0; }
   else if (a === 'treePage') R.treePage = +v;
+  else if (a === 'byOpen') R.byOpen = R.byOpen === v ? null : v;
   else if (a === 'puView') { R.puView = v; R.puPage = 0; }
   else if (a === 'puPage') R.puPage = +v;
   else if (a === 'q') R.q = +v;

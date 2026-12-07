@@ -152,10 +152,10 @@ export function analyse(raw, opts = {}) {
     const qi = qList.length - 1, lostNow = qi > 0 ? [...Sq[qi - 1]].filter((c) => !Sq[qi].has(c)) : [];
     const lostList = lostNow.map((c) => { const co = os.filter((o) => o.cust === c); return { c, last: co.reduce((a, o) => (o.d > a ? o.d : a), ''), v: r2(sum(co, (o) => o.net)) }; }).sort((a, b) => b.v - a.v).slice(0, 10);
     const top10 = [...os].sort((a, b) => b.net - a.net).slice(0, 10).map((o) => ({ name: o.name, c: o.cust, d: o.d, v: r2(o.net), inv: o.inv }));
-    const pm = new Map(); for (const l of L) if (l.rep === rep) { const x = pm.get(l.p) || { p: l.p, g: l.g, u: 0, v: 0 }; x.u += l.qty; x.v += l.v; pm.set(l.p, x); }
+    const pm = new Map(); for (const l of L) if (l.rep === rep) { const x = pm.get(l.p) || { p: l.p, g: l.g, u: 0, v: 0, by: new Map() }; x.u += l.qty; x.v += l.v; const b = x.by.get(l.cust) || { c: l.cust, u: 0, v: 0 }; b.u += l.qty; b.v += l.v; x.by.set(l.cust, b); pm.set(l.p, x); }
     const prods = [...pm.values()].sort((a, b) => b.v - a.v);
     return { rep, old: isOld(rep), sales: r2(sum(os, (o) => o.net)), orders: os.length, invoiced: os.filter((o) => o.inv === 'invoiced').length, orderDays: ds.length, customers: new Set(os.map((o) => o.cust)).size,
-      clients, quarters, lostList, top10, prodTotal: r2(sum(prods, (x) => x.v)), nProducts: prods.length, prods: prods.slice(0, 40).map((x) => ({ p: x.p, g: x.g, u: Math.round(x.u), v: r2(x.v) })) };
+      clients, quarters, lostList, top10, prodTotal: r2(sum(prods, (x) => x.v)), nProducts: prods.length, prods: prods.slice(0, 40).map((x) => ({ p: x.p, g: x.g, u: Math.round(x.u), v: r2(x.v), by: [...x.by.values()].sort((m, n) => n.v - m.v).map((d) => ({ c: d.c, u: Math.round(d.u), v: r2(d.v) })) })) };
   }).sort((a, b) => b.sales - a.sales);
 
   const gmap = new Map();
