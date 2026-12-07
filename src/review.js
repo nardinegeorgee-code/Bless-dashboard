@@ -206,7 +206,7 @@ function products() {
   return `<div class="rv-tiles">${tile('All products', 'EGP ' + M(totV), `${int(sum(t, (x) => x.u))} units · ${t.length} groups`)}${tile('Products used', `${int(U.used)} of ${int(U.catalog)}`, `${pc(U.catalog ? U.used / U.catalog : 0)} of the products sold · ${int(U.notUsed.length)} not used`, 'rv-hi')}${list.slice(0, 2).map((x) => tile(x.g, pc(x.v / totV), `EGP ${M(x.v)} · ${int(x.u)} units`)).join('')}</div>
     ${card('Product sales tree', `<div class="rv-tools">${seg('treeBy', by, [['v', 'Sales value'], ['u', 'Units']])}</div><div class="rv-tree"><div class="rv-tcol">${list.map((x) => `<button class="rv-tnode${x.g === g.g ? ' on' : ''}" data-rv="grp" data-v="${e(x.g)}">${hbar(tot ? x[by] / tot : 0, e(x.g), e(val(x)), `${e(pc(x.v / totV, 1))} of sales · ${x.prods.length} product${x.prods.length === 1 ? '' : 's'}`)}</button>`).join('')}</div>
       <div class="rv-tcol"><h3 class="rv-h3">${e(g.g)}</h3>${show.map((p) => hbar(g[by] ? p[by] / g[by] : 0, e(p.p), e(val(p)), `${int(p.u)} units · EGP ${M(p.v)} · ${pc(p.v / totV, 1)} of all sales`)).join('')}${pager('treePage', page, pages)}</div></div>`, '',
-    'Groups follow the product codes (F-101 shampoo, F-104 leave-in cream, F-201 satin ...). Offers and kits stay with their main product. Bonus discount lines are left out. Sachets sell in large numbers, so switch to Sales value to rank by money.')}
+    'Groups follow the product codes (F-101 shampoo, F-104 leave-in cream, F-201 satin ...). Offers, bundles and kits (any name with offer, bundle, kit or buy 1 get 1) have their own group, Offers and bundles. Bonus discount lines are left out. Sachets sell in large numbers, so switch to Sales value to rank by money.')}
     ${prodUseCard(U)}`;
 }
 
