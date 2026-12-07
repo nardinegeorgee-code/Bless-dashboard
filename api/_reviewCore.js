@@ -51,7 +51,9 @@ export const short = (name) => String(name || '').replace(/^\s*\[[^\]]*\]\s*/, '
 export function groupOf(name) {
   const s = String(name || ''), code = ((s.match(/^\s*\[([^\]]+)\]/) || [])[1] || '').replace(/\s/g, '').toUpperCase(), x = s.toLowerCase();
   const byCode = [[/^F-101/, 'Shampoo'], [/^F-102/, 'Conditioner'], [/^F-103/, 'Leave-in conditioner'], [/^F-104/, 'Leave-in cream'], [/^F-105/, 'Hair gel'], [/^F-106/, 'Oils'], [/^F-107/, 'Shower gel'],
-    [/^F-20101/, 'Satin bonnets'], [/^F-2010[23]/, 'Satin pillowcases'], [/^F-20104/, 'Satin scrunchies'], [/^F-202/, 'Brush, comb and other'], [/^F-3/, 'Offers and oils']];
+    [/^F-20101/, 'Satin bonnets'], [/^F-2010[23]/, 'Satin pillowcases'], [/^F-20104/, 'Satin scrunchies'], [/^F-202/, 'Brush, comb and other'], [/^F-3/, 'Oils']];
+  // Offers, bundles and kits are their own group, whatever products they contain.
+  if (/\boffer\b|\bbundle\b|\bkit\b|buy\s*1\s*get\s*1|\bfree gift\b|عرض|باقة|بوكس/i.test(s)) return 'Offers and bundles';
   for (const [re, g] of byCode) if (re.test(code)) return g;
   if (/shower\s*gel|شاور/.test(x)) return 'Shower gel';
   if (/leave.?in.*cream|defining cream|كريم/.test(x)) return 'Leave-in cream';
@@ -63,7 +65,7 @@ export function groupOf(name) {
   if (/pillow/.test(x)) return 'Satin pillowcases';
   if (/scrunch/.test(x)) return 'Satin scrunchies';
   if (/brush|comb|مشط|فرشا/.test(x)) return 'Brush, comb and other';
-  if (/oil|offer|زيت|عرض/.test(x)) return 'Offers and oils';
+  if (/oil|زيت/.test(x)) return 'Oils';
   return 'Other';
 }
 
