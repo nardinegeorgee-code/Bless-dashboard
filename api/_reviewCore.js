@@ -162,6 +162,16 @@ export function analyse(raw, opts = {}) {
   for (const l of L) { const g = gmap.get(l.g) || { g: l.g, u: 0, v: 0, p: new Map() }; g.u += l.qty; g.v += l.v; const p = g.p.get(l.p) || { p: l.p, u: 0, v: 0 }; p.u += l.qty; p.v += l.v; g.p.set(l.p, p); gmap.set(l.g, g); }
   const tree = [...gmap.values()].map((g) => ({ g: g.g, u: Math.round(g.u), v: r2(g.v), prods: [...g.p.values()].sort((a, b) => b.v - a.v).map((p) => ({ p: p.p, u: Math.round(p.u), v: r2(p.v) })) })).sort((a, b) => b.v - a.v);
 
+  // products used, not used and stopped (the catalogue = everything sold to the included channels in the whole period)
+  const catM = new Map();
+  for (const r of raw.lines) { const cust = C[r[0]], ch = chanOf(cust, TM[r[2]] || ''); if (!keepCh(ch) || !(r[6] > 0)) continue; const prod = PR[r[4]], x = catM.get(prod) || { p: short(prod), g: groupOf(prod), v: 0, buyers: new Set() }; x.v += r[6]; x.buyers.add(r[0]); catM.set(prod, x); }
+  const usedSet = new Set(L.map((l) => l.prod));
+  const notUsed = [...catM.entries()].filter(([prod]) => !usedSet.has(prod)).map(([, x]) => ({ p: x.p, g: x.g, v: r2(x.v), buyers: x.buyers.size })).sort((a2, b2) => b2.v - a2.v);
+  const toI = aIdx.get(to), recent = new Set(allM.slice(Math.max(0, toI - 2), toI + 1)), earlier = new Map(), recentSet = new Set();
+  for (const l of LF) { const i = aIdx.get(l.m); if (i > toI) continue; if (recent.has(l.m)) recentSet.add(l.prod); else { const x = earlier.get(l.prod) || { p: l.p, g: l.g, v: 0, u: 0, last: '' }; x.v += l.v; x.u += l.qty; if (l.m > x.last) x.last = l.m; earlier.set(l.prod, x); } }
+  const stopped = [...earlier.entries()].filter(([prod]) => !recentSet.has(prod)).map(([, x]) => ({ p: x.p, g: x.g, v: r2(x.v), u: Math.round(x.u), last: x.last })).sort((a2, b2) => b2.v - a2.v);
+  const prodUse = { catalog: catM.size, used: usedSet.size, notUsed, stopped, recent: [...recent] };
+
   const weeks = months.map((k) => ({ k, w: [0, 1, 2, 3].map((w) => { const ds = D.filter((x) => x.m === k && weekOf(x.d) === w); const len = w < 3 ? 7 : dim(k) - 21; return { orders: ds.length, sales: r2(sum(ds, (x) => x.amt)), days: k === cur ? Math.max(0, Math.min(len, Number(T.slice(8, 10)) - w * 7)) : len }; }) }));
 
   // ---- forecast for the current month: whole history, every filter except the time frame; old team left out
@@ -213,7 +223,7 @@ export function analyse(raw, opts = {}) {
 
   return { today: T, months, allMonths: allM, cur, full, quarters: qList, from, to, left: { shop: r2(left.shop), market: r2(left.market) },
     rules: { chance: R.chance, bigLabel: R.bigLabel, sizeLabels: R.sizeLabels, waitLabels: R.waitLabels, waits: R.waits, winbackDays: R.winbackDays, oldTeam: R.oldTeam },
-    core: { kpi, monthly, change, reps, tree, weeks }, customers, sizeRows, forecast, plan, target: r2(target), pace };
+    core: { kpi, monthly, change, reps, tree, weeks, prodUse }, customers, sizeRows, forecast, plan, target: r2(target), pace };
 }
 
 /** Customers, salespeople and teams the filters can offer (from the whole period). */
