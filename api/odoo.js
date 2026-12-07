@@ -14,10 +14,11 @@ import { shopConfig, fetchSkuImages } from './_shopify.js';
 import { briefSections } from './_brief.js';
 import { catalog, catalogItems } from './_catalog.js';
 import { growthSections } from './_growth.js';
+import { reviewSections } from './_review.js';
 
 const TZ = process.env.DASHBOARD_TZ || 'Africa/Cairo';
 
-const TABS = ['policy', 'prices', 'live', 'plan', 'org', 'visits', 'customers', 'delivery', 'deals', 'quality', 'online', 'app', 'gifts', 'make', 'eta', 'brief', 'suppliers', 'raw', 'packaging', 'finished', 'inventory', 'sales', 'distributors', 'people', 'growth', 'forecast', 'profit', 'in', 'out', 'trial', 'pnl', 'balance', 'hr'];
+const TABS = ['policy', 'prices', 'live', 'plan', 'org', 'visits', 'customers', 'delivery', 'deals', 'quality', 'online', 'app', 'gifts', 'make', 'eta', 'brief', 'suppliers', 'raw', 'packaging', 'finished', 'inventory', 'sales', 'distributors', 'people', 'growth', 'review', 'forecast', 'profit', 'in', 'out', 'trial', 'pnl', 'balance', 'hr'];
 const pad = (n) => String(n).padStart(2, '0');
 const n0 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const pct = (a, b) => (b ? (a / b) * 100 : 0);
@@ -149,6 +150,7 @@ function build(tab, cfg, ctx) {
   const once = (k, fn) => (memo[k] = memo[k] || fn());
 
   if (tab === 'growth') return growthSections(cfg, ctx, { section });
+  if (tab === 'review') return reviewSections(cfg, ctx, { section });
   if (tab === 'forecast') return forecastSections(cfg, ctx, { section, kindP });
   if (tab === 'plan') return planSections(cfg, { section });
   if (tab === 'policy') return policySections(cfg, ctx, { section });
@@ -980,7 +982,7 @@ export default route(async (req, res) => {
   // tab-by-tab access: people may be given only some Odoo tabs
   const askedTab = TABS.includes(req.query.tab) ? req.query.tab : 'suppliers';
   if (!req.query.notes && !req.query.fcmonth && !odooTabAllowed(viewer, askedTab)) return res.status(403).json({ error: 'You do not have access to this Odoo tab. Ask your Super Admin.' });
-  if (req.query.tab === 'growth') await requireAdmin(req); // the Growth radar is for the Super Admin only
+  if (req.query.tab === 'growth' || req.query.tab === 'review') await requireAdmin(req); // the Growth radar and the Sales review are for the Super Admin only
   if (req.query.tab === 'forecast' && viewer.role !== 'super_admin' && viewer.role !== 'ceo') return res.status(403).json({ error: 'The Order forecast is for the Super Admin and the CEO.' });
   if (req.query.notes) { await requireAdmin(req); res.setHeader('Cache-Control', 'no-store'); return res.json({ notes: await loadNotes() }); }
   if (req.query.fcmonth) {
