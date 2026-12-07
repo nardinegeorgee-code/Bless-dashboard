@@ -157,7 +157,7 @@ export function analyse(raw, opts = {}) {
     const pm = new Map(); for (const l of L) if (l.rep === rep) { const x = pm.get(l.p) || { p: l.p, g: l.g, u: 0, v: 0, by: new Map() }; x.u += l.qty; x.v += l.v; const b = x.by.get(l.cust) || { c: l.cust, u: 0, v: 0 }; b.u += l.qty; b.v += l.v; x.by.set(l.cust, b); pm.set(l.p, x); }
     const prods = [...pm.values()].sort((a, b) => b.v - a.v);
     return { rep, old: isOld(rep), sales: r2(sum(os, (o) => o.net)), orders: os.length, invoiced: os.filter((o) => o.inv === 'invoiced').length, orderDays: ds.length, customers: new Set(os.map((o) => o.cust)).size,
-      clients, quarters, lostList, top10, prodTotal: r2(sum(prods, (x) => x.v)), nProducts: prods.length, prods: prods.slice(0, 40).map((x) => ({ p: x.p, g: x.g, u: Math.round(x.u), v: r2(x.v), by: [...x.by.values()].sort((m, n) => n.v - m.v).map((d) => ({ c: d.c, u: Math.round(d.u), v: r2(d.v) })) })) };
+      clients, quarters, lostList, top10, prodTotal: r2(sum(prods, (x) => x.v)), nProducts: prods.length, prods: prods.map((x) => ({ p: x.p, g: x.g, u: Math.round(x.u), v: r2(x.v), by: [...x.by.values()].sort((m, n) => n.v - m.v).map((d) => ({ c: d.c, u: Math.round(d.u), v: r2(d.v) })) })) };
   }).sort((a, b) => b.sales - a.sales);
 
   const gmap = new Map();
@@ -172,7 +172,8 @@ export function analyse(raw, opts = {}) {
   const toI = aIdx.get(to), recent = new Set(allM.slice(Math.max(0, toI - 2), toI + 1)), earlier = new Map(), recentSet = new Set();
   for (const l of LF) { const i = aIdx.get(l.m); if (i > toI) continue; if (recent.has(l.m)) recentSet.add(l.prod); else { const x = earlier.get(l.prod) || { p: l.p, g: l.g, v: 0, u: 0, last: '' }; x.v += l.v; x.u += l.qty; if (l.m > x.last) x.last = l.m; earlier.set(l.prod, x); } }
   const stopped = [...earlier.entries()].filter(([prod]) => !recentSet.has(prod)).map(([, x]) => ({ p: x.p, g: x.g, v: r2(x.v), u: Math.round(x.u), last: x.last })).sort((a2, b2) => b2.v - a2.v);
-  const prodUse = { catalog: catM.size, used: usedSet.size, notUsed, stopped, recent: [...recent] };
+  const catList = [...catM.values()].map((x) => ({ p: x.p, g: x.g, v: r2(x.v), buyers: x.buyers.size })).sort((a2, b2) => b2.v - a2.v);
+  const prodUse = { catalog: catM.size, used: usedSet.size, notUsed, stopped, recent: [...recent], catList };
 
   const weeks = months.map((k) => ({ k, w: [0, 1, 2, 3].map((w) => { const ds = D.filter((x) => x.m === k && weekOf(x.d) === w); const len = w < 3 ? 7 : dim(k) - 21; return { orders: ds.length, sales: r2(sum(ds, (x) => x.amt)), days: k === cur ? Math.max(0, Math.min(len, Number(T.slice(8, 10)) - w * 7)) : len }; }) }));
 
