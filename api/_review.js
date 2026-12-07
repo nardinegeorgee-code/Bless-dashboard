@@ -16,7 +16,7 @@ export const RULES = {
   big: /^\s*الحافظ/, // the four Al-Hafez accounts (customer name starts with الحافظ)
   bigLabel: 'the four Al-Hafez accounts',
   ecomCust: /noon|amazon|jumia|نون|امازون|أمازون/i, // online marketplaces, left out of the whole review
-  ecomTeam: /e-?commerce|online|اون ?لاين/i,
+  ecomTeam: /e-?commerce|online|shopify|website|اون ?لاين/i, // web shop orders are end users, not distributors
   oldTeam: ['abdelrahman shawky', 'mohamed helal', 'el sayed taha', 'mahmoud reda'], // the old salesperson team
   chance: 0.3, // a customer with at least this chance is "forecast to order"
   decay: 0.8, // each month further back counts 0.8 times the month after it
@@ -224,7 +224,7 @@ export async function buildReview(cfg, today) {
   const dayOf = (s) => { const t = Date.parse(String(s).replace(' ', 'T') + 'Z'); return Number.isFinite(t) ? local.format(new Date(t)) : String(s).slice(0, 10); };
   let meta = {}; try { meta = await call(cfg, 'sale.order', 'fields_get', [], { attributes: ['string', 'type', 'relation'] }); } catch (err) { /* user_id below */ }
   // Same rule as the Salespeople tab: a field that names the real person wins over Odoo's Salesperson login.
-  const repFields = Object.entries(meta).filter(([k, f]) => ['many2one', 'char', 'selection'].includes(f.type) && f.relation !== 'crm.team' && (k === 'user_id' || (/sales\s*-?\s*(person|rep|man|agent)/i.test(String(f.string)) && !/approv|status|state|stage|confirm/i.test(String(f.string))))).map(([k]) => k);
+  const repFields = Object.entries(meta).filter(([k, f]) => ['many2one', 'char', 'selection'].includes(f.type) && f.relation !== 'crm.team' && (k === 'user_id' || (/sales\s*-?\s*(person|rep|man|agent)/i.test(String(f.string)) && !/approv|status|state|stage|confirm|check|manag|leader|customer|partner|current/i.test(String(f.string))))).map(([k]) => k);
   if (!repFields.length) repFields.push('user_id');
   const hasTeam = !Object.keys(meta).length || 'team_id' in meta;
   const dom = [['state', 'in', ['sale', 'done']], ['date_order', '>=', start + ' 00:00:00']];
