@@ -6,7 +6,7 @@ let H = { money: (v) => String(Math.round(v)), esc: (s) => String(s ?? ''), rere
 export function initReview(h) { H = { ...H, ...h }; }
 
 const R = { ch: 'overview', ex: false, m: null, sort: 'sales', rep: null, repView: 'orders', prodAll: false, prodPage: 0, grp: null, treeBy: 'v', treePage: 0,
-  repM: [], q: -1, size: null, wk: 'sales', wkMode: 'day', wkMonth: null, cq: '', cPage: 0, cBy: 'o', fcF: '', fcQ: '', fcPage: 0, fcSel: null, team: null, target: null, split: null, stockDays: 100 };
+  repM: [], puView: 'not', puPage: 0, q: -1, size: null, wk: 'sales', wkMode: 'day', wkMonth: null, cq: '', cPage: 0, cBy: 'o', fcF: '', fcQ: '', fcPage: 0, fcSel: null, team: null, target: null, split: null, stockDays: 100 };
 let SEC = null, RAW = null, LISTS = null, MEMO = { key: '', val: null };
 /* Filters (all recalculate in the browser). Online channels are off by default, like the meeting deck. */
 const F = { preset: 'all', from: '', to: '', shop: false, market: false, big: true, custs: [], rep: '', team: '' };
@@ -187,7 +187,9 @@ function repDetail(r) {
   else {
     const all = r.prods, per = 12, pages = Math.ceil(all.length / per), list = R.prodAll ? all.slice(R.prodPage * per, R.prodPage * per + per) : all.slice(0, 10), top10 = sum(all.slice(0, 10), (x) => x.v), other = r.prodTotal - top10;
     body = `<div class="rv-tools">${seg('prodAll', R.prodAll ? 1 : 0, [[0, 'Top 10'], [1, 'All products']])}<span class="muted">${r.nProducts} products · top 10 = ${e(pc(r.prodTotal ? top10 / r.prodTotal : 0))} of their product sales</span></div>
-      <div class="rv-hbs-list">${list.map((x) => hbar(r.prodTotal ? x.v / r.prodTotal : 0, e(x.p), `${e(M(x.v))} · ${e(pc(r.prodTotal ? x.v / r.prodTotal : 0, 1))}`, `${int(x.u)} units · ${e(x.g)}`)).join('')}
+      <div class="rv-hbs-list">${list.map((x) => { const key = r.rep + '|' + x.p, open = R.byOpen === key, by = x.by || [], show = open ? by : by.slice(0, 3);
+        return `<div class="rv-prow">${hbar(r.prodTotal ? x.v / r.prodTotal : 0, e(x.p), `${e(M(x.v))} · ${e(pc(r.prodTotal ? x.v / r.prodTotal : 0, 1))}`, `${int(x.u)} units · ${e(x.g)}`)}
+          <div class="rv-by"><span class="rv-byl">${by.length} distributor${by.length === 1 ? '' : 's'}</span>${show.map((d) => `<span class="rv-byc" title="${e(d.c)}: ${int(d.u)} units, ${e(money(d.v))}"><b><bdi>${e(d.c)}</bdi></b> <span dir="ltr">${int(d.u)} units · ${e(M(d.v))}</span></span>`).join('')}${by.length > 3 ? `<button type="button" class="rv-link" data-rv="byOpen" data-v="${e(key)}">${open ? 'Show fewer' : `+${by.length - 3} more`}</button>` : ''}</div></div>`; }).join('')}
       ${!R.prodAll && other > 0 ? hbar(other / r.prodTotal, 'All other products', `${e(M(other))} · ${e(pc(other / r.prodTotal, 1))}`) : ''}</div>${R.prodAll ? pager('prodPage', R.prodPage, pages) : ''}`;
   }
   return card(r.rep + (r.old ? ' (old team)' : '') + ' · ' + label, `${mbar}${r.none ? '<p class="muted">No orders in the months picked.</p>' : ''}<div class="rv-tiles sm">${tile('Sales', 'EGP ' + M(r.sales))}${tile('Orders', int(r.orders), `${int(r.invoiced)} fully invoiced (${pc(r.orders ? r.invoiced / r.orders : 0)})`)}${tile('Customers', int(r.customers))}${tile('Products sold', int(r.nProducts))}</div>${tabs}${body}`, `<button class="btn sm" data-rv="rep" data-v="">Close</button>`,
@@ -200,10 +202,24 @@ function products() {
   const g = (R.grp && t.find((x) => x.g === R.grp)) || list[0];
   const prods = [...g.prods].sort((a, b) => b[by] - a[by]), per = 10, pages = Math.ceil(prods.length / per), page = Math.min(R.treePage, Math.max(0, pages - 1)), show = prods.slice(page * per, page * per + per);
   const val = (x) => (by === 'u' ? int(x.u) + ' units' : 'EGP ' + M(x.v));
-  return `<div class="rv-tiles">${tile('All products', 'EGP ' + M(totV), `${int(sum(t, (x) => x.u))} units · ${t.length} groups`)}${list.slice(0, 3).map((x) => tile(x.g, pc(x.v / totV), `EGP ${M(x.v)} · ${int(x.u)} units`)).join('')}</div>
-    ${card('Product sales tree', `<div class="rv-tools">${seg('treeBy', by, [['v', 'Sales value'], ['u', 'Units']])}</div><div class="rv-tree"><div class="rv-tcol">${list.map((x) => `<button class="rv-tnode${x.g === g.g ? ' on' : ''}" data-rv="grp" data-v="${e(x.g)}">${hbar(tot ? x[by] / tot : 0, e(x.g), e(val(x)), `${e(pc(x.v / totV, 1))} of sales · ${x.prods.length} products`)}</button>`).join('')}</div>
+  const U = D().prodUse;
+  return `<div class="rv-tiles">${tile('All products', 'EGP ' + M(totV), `${int(sum(t, (x) => x.u))} units · ${t.length} groups`)}${tile('Products used', `${int(U.used)} of ${int(U.catalog)}`, `${pc(U.catalog ? U.used / U.catalog : 0)} of the products sold · ${int(U.notUsed.length)} not used`, 'rv-hi')}${list.slice(0, 2).map((x) => tile(x.g, pc(x.v / totV), `EGP ${M(x.v)} · ${int(x.u)} units`)).join('')}</div>
+    ${card('Product sales tree', `<div class="rv-tools">${seg('treeBy', by, [['v', 'Sales value'], ['u', 'Units']])}</div><div class="rv-tree"><div class="rv-tcol">${list.map((x) => `<button class="rv-tnode${x.g === g.g ? ' on' : ''}" data-rv="grp" data-v="${e(x.g)}">${hbar(tot ? x[by] / tot : 0, e(x.g), e(val(x)), `${e(pc(x.v / totV, 1))} of sales · ${x.prods.length} product${x.prods.length === 1 ? '' : 's'}`)}</button>`).join('')}</div>
       <div class="rv-tcol"><h3 class="rv-h3">${e(g.g)}</h3>${show.map((p) => hbar(g[by] ? p[by] / g[by] : 0, e(p.p), e(val(p)), `${int(p.u)} units · EGP ${M(p.v)} · ${pc(p.v / totV, 1)} of all sales`)).join('')}${pager('treePage', page, pages)}</div></div>`, '',
-    'Groups follow the product codes (F-101 shampoo, F-104 leave-in cream, F-201 satin ...). Offers and kits stay with their main product. Bonus discount lines are left out. Sachets sell in large numbers, so switch to Sales value to rank by money.')}`;
+    'Groups follow the product codes (F-101 shampoo, F-104 leave-in cream, F-201 satin ...). Offers and kits stay with their main product. Bonus discount lines are left out. Sachets sell in large numbers, so switch to Sales value to rank by money.')}
+    ${prodUseCard(U)}`;
+}
+
+function prodUseCard(U) {
+  const nv = R.puView === 'not', list = nv ? U.notUsed : U.stopped, per = 12, pages = Math.ceil(list.length / per), page = Math.min(R.puPage, Math.max(0, pages - 1)), show = list.slice(page * per, page * per + per);
+  const r3 = U.recent.map((k) => mLabel(k)).join(', ');
+  const rows = nv
+    ? show.map((x) => `<tr><td>${e(x.p)}</td><td class="muted">${e(x.g)}</td><td class="num">${e(M(x.v))}</td><td class="num">${int(x.buyers)}</td></tr>`).join('')
+    : show.map((x) => `<tr><td>${e(x.p)}</td><td class="muted">${e(x.g)}</td><td>${e(mLabel(x.last, true))}</td><td class="num">${int(x.u)}</td><td class="num">${e(M(x.v))}</td></tr>`).join('');
+  const head = nv ? '<tr><th>Product</th><th>Group</th><th class="num">Company sales</th><th class="num">Customers who buy it</th></tr>' : '<tr><th>Product</th><th>Group</th><th>Last bought</th><th class="num">Units before</th><th class="num">Sales before</th></tr>';
+  return card('Products not used and products stopped', `<div class="rv-tools">${seg('puView', R.puView, [['not', `Not used (${U.notUsed.length})`], ['stop', `Stopped (${U.stopped.length})`]])}<span class="muted">${nv ? 'Products the company sells that were not sold under these filters in this time frame. Best sellers first: these are the easiest to add.' : `Bought before, but not in the last 3 months of the time frame (${e(r3)}).`}</span></div>
+    ${list.length ? `<div class="tablewrap"><table class="dt"><thead>${head}</thead><tbody>${rows}</tbody></table></div>${pager('puPage', page, pages)}` : `<p class="muted">${nv ? 'Every product was sold.' : 'No products stopped.'}</p>`}`, '',
+    'The product list is everything sold to the included channels in the whole period (last 12 months and this month). Pick a salesperson, team or distributor in the filters to see their own gaps.');
 }
 
 /* 5. Order timing */
@@ -309,7 +325,7 @@ function stockBody() {
 
 /* ---------- events ---------- */
 function filtered() { Object.assign(R, reset, { q: -1, split: null, team: null, repM: [] }); H.rerender(); }
-const reset = { m: null, rep: null, prodPage: 0, treePage: 0, size: null, wkMonth: null, cPage: 0, fcPage: 0, fcSel: null };
+const reset = { puPage: 0, m: null, rep: null, prodPage: 0, treePage: 0, size: null, wkMonth: null, cPage: 0, fcPage: 0, fcSel: null };
 document.addEventListener('click', (ev) => {
   const b = ev.target.closest && ev.target.closest('[data-rv]'); if (!b || !SEC || !document.querySelector('.rvw')) return;
   const a = b.dataset.rv, v = b.dataset.v;
@@ -329,6 +345,9 @@ document.addEventListener('click', (ev) => {
   else if (a === 'treeBy') { R.treeBy = v; R.treePage = 0; }
   else if (a === 'grp') { R.grp = v; R.treePage = 0; }
   else if (a === 'treePage') R.treePage = +v;
+  else if (a === 'byOpen') R.byOpen = R.byOpen === v ? null : v;
+  else if (a === 'puView') { R.puView = v; R.puPage = 0; }
+  else if (a === 'puPage') R.puPage = +v;
   else if (a === 'q') R.q = +v;
   else if (a === 'size') R.size = R.size === +v ? null : +v;
   else if (a === 'wk') R.wk = v;
