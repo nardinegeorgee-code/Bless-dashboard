@@ -2742,3 +2742,11 @@ body{margin:0}
 .rv-byc{background:var(--surface-2);border-radius:999px;padding:2px 9px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
 .rv-byc b{color:var(--ink);font-weight:600}
 @media (max-width:760px){.rv-prow{grid-template-columns:1fr;gap:6px}}
+/* products sold / not sold header (salesperson panel) */
+.rv-puhead{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.rv-puhead>div{background:var(--surface-2);border-radius:var(--r);padding:10px 14px;display:grid;gap:2px}
+.rv-puhead b{font-family:var(--f-display);font-size:1.45rem;font-variant-numeric:tabular-nums}
+.rv-puhead span{font-size:.78rem;color:var(--muted)}
+.rv-puhead .no b{color:var(--danger)}
+.rv-zero .rv-hbt span{color:var(--muted)}
+.rv-nosold{color:var(--danger)!important;font-weight:700}
