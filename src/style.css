@@ -2763,3 +2763,4 @@ body{margin:0}
 .cf-net.up{color:var(--ok)}.cf-net.down{color:var(--danger)}
 .cf-late .rv-hbtrack i{background:var(--danger)}
 .cf-open td{background:var(--surface-2);font-style:italic}
+.cf-sal .rv-hbtrack i{background:var(--plum,#7A2F64)}
