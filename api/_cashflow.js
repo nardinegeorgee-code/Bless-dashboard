@@ -80,7 +80,7 @@ export async function buildCash(cfg, today) {
   const filled = Object.fromEntries(repFields.map((f) => [f, rm.filter((m) => val(m, f)).length])), order = [...repFields].sort((a2, b2) => filled[b2] - filled[a2]);
   const repOf = (m) => { for (const f of order) if (val(m, f)) return val(m, f); const u = nm(m.invoice_user_id); return /shared|desk|admin|odoobot/i.test(u) ? '' : u; };
   const moves = rm.map((m) => ({ cust: who(m.partner_id), date: m.invoice_date || '', due: m.invoice_date_due || '', total: n0(m.amount_total_signed), left: n0(m.amount_residual_signed), name: m.name, rep: repOf(m), team: nm(m.team_id) }));
-  const pays = [], outs = [], ins = [];
+  const pays = [], outs = [], ins = [], otherAcc = new Map();
   for (const l of rr) {
     const v = n0(l.credit) - n0(l.debit); if (!v) continue;
     const cash = isCash(l);
@@ -100,11 +100,17 @@ export async function buildCash(cfg, today) {
     if (Math.abs(net) < 0.005 || !other.length) continue;
     const date = lines[0].date, dir = net < 0 ? 'out' : 'in';
     // share the money by the counterpart lines on the matching side (debits for money out, credits for money in)
-    const parts = other.map((x) => ({ kind: purposeOf(x.a, dir), v: dir === 'out' ? n0(x.l.debit) - n0(x.l.credit) : n0(x.l.credit) - n0(x.l.debit) })).filter((x) => x.v > 0);
+    const parts = other.map((x) => ({ acc: x.a, kind: purposeOf(x.a, dir), v: dir === 'out' ? n0(x.l.debit) - n0(x.l.credit) : n0(x.l.credit) - n0(x.l.debit) })).filter((x) => x.v > 0);
     const tot = parts.reduce((t, x) => t + x.v, 0); if (!tot) continue;
-    for (const x of parts) (dir === 'out' ? outs : ins).push({ date, amount: (Math.abs(net) * x.v) / tot, kind: x.kind });
+    for (const x of parts) {
+      const amount = (Math.abs(net) * x.v) / tot;
+      (dir === 'out' ? outs : ins).push({ date, amount, kind: x.kind });
+      if (x.kind === 'Other' || x.kind === 'Other money in') { const k = dir + '|' + (x.acc.code || '') + ' ' + (x.acc.name || '') + ' [' + (x.acc.account_type || '?') + ']'; otherAcc.set(k, (otherAcc.get(k) || 0) + amount); }
+    }
   }
-  return { raw: compactCash({ moves, pays, outs, ins, today: T }), notes };
+  // the accounts behind 'Other', biggest first, so they can be checked and named
+  const others = [...otherAcc.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v]) => { const [dir, acc] = k.split('|'); return { dir, acc, v: r2(v) }; });
+  return { raw: compactCash({ moves, pays, outs, ins, today: T }), others, notes };
 }
 
 export function cashSections(cfg, ctx, { section }) {
