@@ -15,10 +15,11 @@ import { briefSections } from './_brief.js';
 import { catalog, catalogItems } from './_catalog.js';
 import { growthSections } from './_growth.js';
 import { reviewSections } from './_review.js';
+import { cashSections } from './_cashflow.js';
 
 const TZ = process.env.DASHBOARD_TZ || 'Africa/Cairo';
 
-const TABS = ['policy', 'prices', 'live', 'plan', 'org', 'visits', 'customers', 'delivery', 'deals', 'quality', 'online', 'app', 'gifts', 'make', 'eta', 'brief', 'suppliers', 'raw', 'packaging', 'finished', 'inventory', 'sales', 'distributors', 'people', 'growth', 'review', 'forecast', 'profit', 'in', 'out', 'trial', 'pnl', 'balance', 'hr'];
+const TABS = ['policy', 'prices', 'live', 'plan', 'org', 'visits', 'customers', 'delivery', 'deals', 'quality', 'online', 'app', 'gifts', 'make', 'eta', 'brief', 'suppliers', 'raw', 'packaging', 'finished', 'inventory', 'sales', 'distributors', 'people', 'growth', 'review', 'forecast', 'profit', 'cash', 'in', 'out', 'trial', 'pnl', 'balance', 'hr'];
 const pad = (n) => String(n).padStart(2, '0');
 const n0 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const pct = (a, b) => (b ? (a / b) * 100 : 0);
@@ -151,6 +152,7 @@ function build(tab, cfg, ctx) {
 
   if (tab === 'growth') return growthSections(cfg, ctx, { section });
   if (tab === 'review') return reviewSections(cfg, ctx, { section });
+  if (tab === 'cash') return cashSections(cfg, ctx, { section });
   if (tab === 'forecast') return forecastSections(cfg, ctx, { section, kindP });
   if (tab === 'plan') return planSections(cfg, { section });
   if (tab === 'policy') return policySections(cfg, ctx, { section });
