@@ -31,7 +31,10 @@ export function compactCash({ moves, pays, outs, today }) {
 export async function buildCash(cfg, today) {
   const T = String(today).slice(0, 10), start = addM(T.slice(0, 7), -CASH_MONTHS) + '-01', notes = [];
   const mf = await fieldsOf(cfg, 'account.move').catch(() => null), has = (f) => !mf || mf.has(f);
-  const moveF = ['name', 'partner_id', 'move_type', 'invoice_date', 'invoice_date_due', 'amount_total_signed', 'amount_residual_signed', 'payment_state', 'invoice_user_id', ...(has('team_id') ? ['team_id'] : [])];
+  // Salesperson: a field that names the real person wins over the Odoo login that typed the invoice (same rule as the Salespeople tab).
+  let meta = {}; try { meta = await call(cfg, 'account.move', 'fields_get', [], { attributes: ['string', 'type', 'relation'] }); } catch (err) { /* invoice_user_id only */ }
+  const repFields = Object.entries(meta).filter(([k, f]) => ['many2one', 'char', 'selection'].includes(f.type) && f.relation !== 'crm.team' && k !== 'invoice_user_id' && k !== 'user_id' && /sales\s*-?\s*(person|rep|man|agent)/i.test(String(f.string)) && !/approv|status|state|stage|confirm|check|manag|leader|customer|partner|current/i.test(String(f.string))).map(([k]) => k);
+  const moveF = ['name', 'partner_id', 'move_type', 'invoice_date', 'invoice_date_due', 'amount_total_signed', 'amount_residual_signed', 'payment_state', 'invoice_user_id', ...repFields, ...(has('team_id') ? ['team_id'] : [])];
   // Every invoice in the period, plus older ones that are still not fully paid (they make up what is owed today).
   const moveDom = [['move_type', 'in', ['out_invoice', 'out_refund']], ['state', '=', 'posted'], '|', ['invoice_date', '>=', start], ['payment_state', 'in', ['not_paid', 'partial']]];
   // Money received and paid is read from the customer and supplier account lines, not only from Odoo
@@ -54,7 +57,10 @@ export async function buildCash(cfg, today) {
     try { for (const g of await call(cfg, 'res.partner', 'read', [pids.slice(i, i + 500), ['commercial_partner_id']])) part.set(g.id, nm(g.commercial_partner_id)); } catch (err) { break; }
   }
   const who = (v) => part.get(nid(v)) || nm(v) || 'Unknown';
-  const moves = rm.map((m) => ({ cust: who(m.partner_id), date: m.invoice_date || '', due: m.invoice_date_due || '', total: n0(m.amount_total_signed), left: n0(m.amount_residual_signed), name: m.name, rep: nm(m.invoice_user_id), team: nm(m.team_id) }));
+  const val = (m, f) => { const v = m[f]; return Array.isArray(v) ? nm(v) : typeof v === 'string' ? v.trim() : ''; };
+  const filled = Object.fromEntries(repFields.map((f) => [f, rm.filter((m) => val(m, f)).length])), order = [...repFields].sort((a2, b2) => filled[b2] - filled[a2]);
+  const repOf = (m) => { for (const f of order) if (val(m, f)) return val(m, f); const u = nm(m.invoice_user_id); return /shared|desk|admin|odoobot/i.test(u) ? '' : u; };
+  const moves = rm.map((m) => ({ cust: who(m.partner_id), date: m.invoice_date || '', due: m.invoice_date_due || '', total: n0(m.amount_total_signed), left: n0(m.amount_residual_signed), name: m.name, rep: repOf(m), team: nm(m.team_id) }));
   const pays = [], outs = [];
   for (const l of rr) {
     const v = n0(l.credit) - n0(l.debit); if (!v) continue;
