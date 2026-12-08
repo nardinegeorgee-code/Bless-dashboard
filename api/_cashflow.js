@@ -12,8 +12,26 @@ const r2 = (v) => Math.round(v * 100) / 100;
 const addM = (k, n) => { const [y, m] = k.split('-').map(Number), t = new Date(Date.UTC(y, m - 1 + n, 1)); return t.toISOString().slice(0, 7); };
 export const CASH_MONTHS = 12; // full months before the current one
 
+/** Bank, cash and the "outstanding" / in-transit accounts that money passes through. */
+export const isMoneySide = (a) => a.account_type === 'asset_cash' || /outstanding|transit|liquidity transfer|معلق|تحت التحصيل|عهد|عهدة|collectors|cash on hand/i.test(a.name || '');
+/** What a payment was for, from the account on the other side. Order matters: salaries before other costs. */
+export function purposeOf(a, dir = 'out') {
+  const t = a.account_type || '', n = (a.name || '').toLowerCase();
+  if (dir === 'in') return t === 'asset_receivable' ? 'Customers' : /loan|قرض/.test(n) ? 'Loans received' : t === 'equity' || t === 'equity_unaffected' ? 'Owners' : 'Other money in';
+  if (t === 'liability_payable') return 'Suppliers';
+  if (t === 'asset_receivable') return 'Refunds to customers';
+  if (/salar|wage|payroll|s&w|social insurance|bonus|incentive|commission|kpi|staff|employee|اجور|أجور|مرتب|رواتب|تأمينات|حوافز|مكافآت/.test(n)) return 'Salaries and staff';
+  if (/rent|ايجار|إيجار/.test(n)) return 'Rent';
+  if (/loan|interest|قرض|فوائد|فائدة/.test(n)) return 'Loans and interest';
+  if (/\btax|vat|ضريب|zakat|زكاة/.test(n)) return 'Taxes';
+  if (t === 'asset_fixed' || t === 'asset_non_current') return 'Equipment and assets';
+  if (t === 'equity' || t === 'equity_unaffected') return 'Owners';
+  if (t.startsWith('expense')) return 'Other costs';
+  return 'Other';
+}
+
 /** Compact the Odoo rows (pure, so it can be tested without Odoo). */
-export function compactCash({ moves, pays, outs, today }) {
+export function compactCash({ moves, pays, outs, ins = [], today }) {
   const T = String(today).slice(0, 10), cur = T.slice(0, 7), months = [];
   for (let i = CASH_MONTHS; i >= 0; i--) months.push(addM(cur, -i));
   const P = [], pIdx = new Map(), at = (name) => { if (!pIdx.has(name)) { pIdx.set(name, P.length); P.push(name); } return pIdx.get(name); };
@@ -23,9 +41,10 @@ export function compactCash({ moves, pays, outs, today }) {
   const inv = moves.filter((m) => m.date).map((m) => [at(m.cust), m.date, m.due || '', r2(m.total), r2(m.left), m.name, rep(m.rep), team(m.team)]);
   // settlements on customer accounts: [partner, date, amount (money paid back is negative), document, journal, kind (0 bank or cash, 1 other: write-off, netting...)]
   const pay = pays.filter((p) => p.date).map((p) => [at(p.cust), p.date, r2(p.amount), p.name || '', p.journal || '', p.kind ? 1 : 0]);
-  // money out: [date, amount, kind ('supplier' | 'customer refund' | 'other')]
+  // money out and money in through bank and cash, by purpose: [date, amount, purpose]
   const out = outs.filter((p) => p.date).map((p) => [p.date, r2(p.amount), p.kind]);
-  return { today: T, months, partners: P, reps: R, teams: TM, inv, pay, out };
+  const cin = ins.filter((p) => p.date).map((p) => [p.date, r2(p.amount), p.kind]);
+  return { today: T, months, partners: P, reps: R, teams: TM, inv, pay, out, cin };
 }
 
 export async function buildCash(cfg, today) {
@@ -44,11 +63,11 @@ export async function buildCash(cfg, today) {
   const [rm, rr, rpay, journals] = await Promise.all([
     sr(cfg, 'account.move', moveDom, moveF, { app: 'Accounting', limit: 60000 }),
     sr(cfg, 'account.move.line', lineDom('asset_receivable', ['out_invoice', 'out_refund']), lineF, { app: 'Accounting', limit: 100000 }),
-    sr(cfg, 'account.move.line', lineDom('liability_payable', ['in_invoice', 'in_refund']), lineF, { app: 'Accounting', limit: 100000 }),
+    sr(cfg, 'account.move.line', [['journal_id.type', 'in', ['bank', 'cash']], ['parent_state', '=', 'posted'], ['date', '>=', start], ['date', '<=', T]], ['date', 'move_id', 'account_id', 'debit', 'credit'], { app: 'Accounting', limit: 150000 }),
     sr(cfg, 'account.journal', [], ['name', 'type'], { app: 'Accounting', limit: 500 }).catch(() => []),
   ]);
   if (rm.length >= 60000) notes.push('More than 60,000 invoices: only the first 60,000 were read.');
-  if (rr.length >= 100000 || rpay.length >= 100000) notes.push('More than 100,000 account lines: only the first 100,000 were read.');
+  if (rr.length >= 100000 || rpay.length >= 150000) notes.push('More than 100,000 account lines: only the first 100,000 were read.');
   // Bank and cash journals, plus cheques received (notes receivable), count as money paid.
   const jType = new Map(journals.map((j) => [j.id, j.type])), isCash = (l) => ['bank', 'cash'].includes(jType.get(nid(l.journal_id))) || /notes? receivable|cheque|check|شيك|اوراق قبض|أوراق قبض/i.test(nm(l.journal_id));
   // Count a company's branches and contacts under the company.
@@ -61,15 +80,31 @@ export async function buildCash(cfg, today) {
   const filled = Object.fromEntries(repFields.map((f) => [f, rm.filter((m) => val(m, f)).length])), order = [...repFields].sort((a2, b2) => filled[b2] - filled[a2]);
   const repOf = (m) => { for (const f of order) if (val(m, f)) return val(m, f); const u = nm(m.invoice_user_id); return /shared|desk|admin|odoobot/i.test(u) ? '' : u; };
   const moves = rm.map((m) => ({ cust: who(m.partner_id), date: m.invoice_date || '', due: m.invoice_date_due || '', total: n0(m.amount_total_signed), left: n0(m.amount_residual_signed), name: m.name, rep: repOf(m), team: nm(m.team_id) }));
-  const pays = [], outs = [];
+  const pays = [], outs = [], ins = [];
   for (const l of rr) {
     const v = n0(l.credit) - n0(l.debit); if (!v) continue;
     const cash = isCash(l);
     pays.push({ cust: who(l.partner_id), date: l.date, amount: v, name: nm(l.move_id), journal: nm(l.journal_id), kind: cash ? 0 : 1 });
-    if (cash && v < 0) outs.push({ date: l.date, amount: -v, kind: 'customer refund' });
   }
-  for (const l of rpay) { if (!isCash(l)) continue; const v = n0(l.debit) - n0(l.credit); if (v) outs.push({ date: l.date, amount: v, kind: 'supplier' }); }
-  return { raw: compactCash({ moves, pays, outs, today: T }), notes };
+  // Every move in a bank or cash journal: the money side is the bank / cash / outstanding accounts, and what the
+  // other lines are booked against says what the money was for. Moves with only money-side lines are transfers
+  // between our own accounts (or a statement line matched to an earlier payment) and are skipped.
+  const accIds = [...new Set(rpay.map((l) => nid(l.account_id)).filter(Boolean))], acc = new Map();
+  for (let i = 0; i < accIds.length; i += 500) {
+    try { for (const a of await call(cfg, 'account.account', 'read', [accIds.slice(i, i + 500), ['code', 'name', 'account_type']])) acc.set(a.id, a); } catch (err) { notes.push('Account types could not be read, so cash out is not split by purpose.'); break; }
+  }
+  const byMove = new Map(); for (const l of rpay) { const k = nid(l.move_id), a = byMove.get(k) || []; a.push(l); byMove.set(k, a); }
+  for (const lines of byMove.values()) {
+    const sides = lines.map((l) => { const a = acc.get(nid(l.account_id)) || { name: nm(l.account_id), account_type: '' }; return { l, a, money: isMoneySide(a) }; });
+    const net = sides.filter((x) => x.money).reduce((t, x) => t + n0(x.l.debit) - n0(x.l.credit), 0), other = sides.filter((x) => !x.money);
+    if (Math.abs(net) < 0.005 || !other.length) continue;
+    const date = lines[0].date, dir = net < 0 ? 'out' : 'in';
+    // share the money by the counterpart lines on the matching side (debits for money out, credits for money in)
+    const parts = other.map((x) => ({ kind: purposeOf(x.a, dir), v: dir === 'out' ? n0(x.l.debit) - n0(x.l.credit) : n0(x.l.credit) - n0(x.l.debit) })).filter((x) => x.v > 0);
+    const tot = parts.reduce((t, x) => t + x.v, 0); if (!tot) continue;
+    for (const x of parts) (dir === 'out' ? outs : ins).push({ date, amount: (Math.abs(net) * x.v) / tot, kind: x.kind });
+  }
+  return { raw: compactCash({ moves, pays, outs, ins, today: T }), notes };
 }
 
 export function cashSections(cfg, ctx, { section }) {

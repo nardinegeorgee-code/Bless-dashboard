@@ -66,7 +66,10 @@ function compute() {
   const open = inv.filter((r) => r[4] > 0.005), due = [['Overdue', -1e9, -1], ['Due in the next 7 days', 0, 7], ['8–30 days', 8, 30], ['31–60 days', 31, 60], ['Later', 61, 1e9]].map(([l, lo, hi]) => ({ l, v: sum(open.filter((r) => { const dd = r[2] ? dnum(r[2]) - tn : 0; return dd >= lo && dd <= hi; }), (r) => r[4]) }));
   const age = AGE.map((a, i) => ({ l: a[0], v: sum(list, (x) => x.age[i]) }));
   const outKinds = {}; for (const r of RAW.out) if (inF(r[0])) outKinds[r[2]] = (outKinds[r[2]] || 0) + r[1];
-  const val = { from, to, months, list, monthly, due, age, outKinds, inv, pay, tot: { inv: sum(monthly, (m) => m.inv), cin: sum(monthly, (m) => m.cin), cout: sum(monthly, (m) => m.cout), left: sum(list, (x) => Math.max(0, x.left)), credit: sum(list, (x) => Math.min(0, x.left)), overdue: sum(list, (x) => x.overdue), customers: list.filter((x) => x.left > 0.5).length, late: list.filter((x) => x.overdue > 0.5).length }, onlineLeft: sum(RAW.inv.filter((r) => online[r[0]]), (r) => r[4]) };
+  const otherIn = {}; for (const r of RAW.cin || []) if (inF(r[0]) && r[2] !== 'Customers') otherIn[r[2]] = (otherIn[r[2]] || 0) + r[1];
+  const kinds = Object.entries(outKinds).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
+  const outByMonth = months.map((k) => { const o = {}; for (const r of RAW.out) if (r[0].startsWith(k)) o[r[2]] = (o[r[2]] || 0) + r[1]; return o; });
+  const val = { from, to, months, list, monthly, due, age, outKinds, kinds, outByMonth, otherIn, inv, pay, tot: { otherIn: sum(Object.values(otherIn)), inv: sum(monthly, (m) => m.inv), cin: sum(monthly, (m) => m.cin), cout: sum(monthly, (m) => m.cout), left: sum(list, (x) => Math.max(0, x.left)), credit: sum(list, (x) => Math.min(0, x.left)), overdue: sum(list, (x) => x.overdue), customers: list.filter((x) => x.left > 0.5).length, late: list.filter((x) => x.overdue > 0.5).length }, onlineLeft: sum(RAW.inv.filter((r) => online[r[0]]), (r) => r[4]) };
   MEMO = { key, raw: RAW, val };
   return val;
 }
@@ -81,7 +84,7 @@ export function cashPage(sec) {
   const coll = t.inv > 0 ? t.cin / t.inv : null;
   const mx = Math.max(1, ...A.monthly.map((m) => Math.max(m.cin, m.cout, m.inv)));
   const bars = `<div class="cf-g" style="--n:${A.monthly.length}">${A.monthly.map((m) => `<div class="cf-gm" title="${e(mLabel(m.k, true))}: invoiced ${e(money(m.inv))}, cash in ${e(money(m.cin))}, cash out ${e(money(m.cout))}"><div class="cf-gb"><i class="inv" style="height:${(m.inv / mx * 100).toFixed(1)}%"></i><i class="in" style="height:${(m.cin / mx * 100).toFixed(1)}%"></i><i class="out" style="height:${(m.cout / mx * 100).toFixed(1)}%"></i></div><span class="cf-net ${m.cin - m.cout >= 0 ? 'up' : 'down'}">${m.cin - m.cout >= 0 ? '+' : ''}${e(M(m.cin - m.cout))}</span><span class="rv-cl">${e(mLabel(m.k))}</span></div>`).join('')}</div>
-    <div class="rv-legend"><span><i class="rv-sw cf-inv"></i>Invoiced</span><span><i class="rv-sw cf-in"></i>Cash in from customers</span><span><i class="rv-sw cf-out"></i>Cash out (payments made)</span><span>Number under each month = cash in minus cash out</span></div>`;
+    <div class="rv-legend"><span><i class="rv-sw cf-inv"></i>Invoiced</span><span><i class="rv-sw cf-in"></i>Cash in from customers</span><span><i class="rv-sw cf-out"></i>Cash out (all payments made)</span><span>Number under each month = cash in from customers minus cash out</span></div>`;
   const dueMax = Math.max(1, ...A.due.map((x) => x.v)), ageMax = Math.max(1, ...A.age.map((x) => x.v));
   const hb = (l, v, max, cls = '') => `<div class="rv-hb ${cls}"><div class="rv-hbt"><span>${e(l)}</span><b>${e(money(v))}</b></div><div class="rv-hbtrack"><i style="width:${Math.max(0.5, (v / max) * 100).toFixed(1)}%"></i></div></div>`;
   return `<div class="rvw">
@@ -91,13 +94,24 @@ export function cashPage(sec) {
       ${S.preset === 'custom' ? `<label class="rv-sel">From <select class="input" data-cfi="from">${all.map((m) => opt(m, A.from)).join('')}</select></label><label class="rv-sel">to <select class="input" data-cfi="to">${all.filter((m) => m >= A.from).map((m) => opt(m, A.to)).join('')}</select></label>` : ''}</div>
       <div class="rv-frow"><span class="rv-fl">Include</span><label class="rv-chk"><input type="checkbox" checked disabled> Distributors and pharmacies</label><label class="rv-chk"><input type="checkbox" data-cfi="online" ${S.online ? 'checked' : ''}> Shopify web shop, Noon and Amazon${!S.online && A.onlineLeft > 0.5 ? ` <span class="muted">(${e(M(A.onlineLeft))} owed)</span>` : ''}</label></div></section>
     ${(sec.notes || []).length ? `<div class="rv-warn">${sec.notes.map(e).join('<br>')}</div>` : ''}
-    <div class="rv-tiles">${tile('Cash in from customers', 'EGP ' + M(t.cin), `invoiced EGP ${M(t.inv)} · collected ${pc(coll)}`)}${tile('Cash out', 'EGP ' + M(t.cout), Object.entries(A.outKinds).map(([k, v]) => `${k} ${M(v)}`).join(' · '))}${tile('Net cash', (t.cin - t.cout >= 0 ? '+' : '−') + 'EGP ' + M(Math.abs(t.cin - t.cout)), 'cash in minus cash out', t.cin - t.cout >= 0 ? '' : 'rv-hi')}
+    <div class="rv-tiles">${tile('Cash in from customers', 'EGP ' + M(t.cin), `invoiced EGP ${M(t.inv)} · collected ${pc(coll)}`)}${tile('Cash out', 'EGP ' + M(t.cout), A.kinds.slice(0, 3).map((k) => `${k.toLowerCase()} ${M(A.outKinds[k])}`).join(' · '))}${tile('Net cash', (t.cin + t.otherIn - t.cout >= 0 ? '+' : '−') + 'EGP ' + M(Math.abs(t.cin + t.otherIn - t.cout)), t.otherIn ? `incl. other money in EGP ${M(t.otherIn)} (${Object.keys(A.otherIn).join(', ').toLowerCase()})` : 'cash in minus cash out', t.cin + t.otherIn - t.cout >= 0 ? '' : 'rv-hi')}
       ${tile('Owed to us today', 'EGP ' + M(t.left), `${int(t.customers)} customers${t.credit < -0.5 ? ` · customers in credit EGP ${M(-t.credit)}` : ''}`)}${tile('Overdue today', 'EGP ' + M(t.overdue), `${pc(t.left ? t.overdue / t.left : 0)} of what is owed · ${int(t.late)} customers`, 'rv-hi')}</div>
-    ${card('Cash in and out by month', bars, '', 'Cash out is money paid from bank and cash journals to suppliers, and money paid back to customers. Salaries, rent and other costs not booked against a supplier are not included.')}
+    ${card('Cash in and out by month', bars, '', 'Cash out is everything paid from bank and cash: suppliers, salaries, rent, taxes, loans and other costs. Money moved between our own bank and cash accounts is not counted.')}
+    ${whereCard(A)}
     <div class="rv-two">${card('When the money owed falls due', `<div class="rv-hbs-list">${A.due.map((x, i) => hb(x.l, x.v, dueMax, i === 0 ? 'cf-late' : '')).join('')}</div>`, '', 'Open customer invoices by their due date.')}
       ${card('How late the money owed is', `<div class="rv-hbs-list">${A.age.map((x, i) => hb(x.l, x.v, ageMax, i ? 'cf-late' : '')).join('')}</div>`)}</div>
     ${distTable(A)}
     ${S.sel !== null ? statement(A) : ''}</div>`;
+}
+
+function whereCard(A) {
+  const tot = sum(Object.values(A.outKinds)), mx = Math.max(1, ...Object.values(A.outKinds));
+  if (!tot) return '';
+  const bars = A.kinds.map((k) => `<div class="rv-hb${k === 'Salaries and staff' ? ' cf-sal' : ''}"><div class="rv-hbt"><span>${e(k)}</span><b>${e(money(A.outKinds[k]))} · ${pc(A.outKinds[k] / tot)}</b></div><div class="rv-hbtrack"><i style="width:${Math.max(0.5, (A.outKinds[k] / mx) * 100).toFixed(1)}%"></i></div></div>`).join('');
+  const table = `<div class="tablewrap"><table class="dt"><thead><tr><th>Paid for</th>${A.months.map((k) => `<th class="num">${e(mLabel(k))}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${A.kinds.map((k) => `<tr class="${k === 'Salaries and staff' ? 'rv-selrow' : ''}"><td>${e(k)}</td>${A.outByMonth.map((o) => `<td class="num">${o[k] ? e(M(o[k])) : ''}</td>`).join('')}<td class="num"><b>${e(M(A.outKinds[k]))}</b></td></tr>`).join('')}
+    <tr><td><b>All cash out</b></td>${A.outByMonth.map((o) => `<td class="num"><b>${e(M(sum(Object.values(o))))}</b></td>`).join('')}<td class="num"><b>${e(M(tot))}</b></td></tr></tbody></table></div>`;
+  return card('Where the cash went', `<div class="rv-hbs-list">${bars}</div>${table}`, '',
+    'Each payment is put under what it was booked against in Odoo: supplier accounts are Suppliers; salary, wage, social insurance, bonus and commission accounts are Salaries and staff; and so on. A payment booked against several accounts is shared between them. If something is in the wrong group, the account name in Odoo decides it.');
 }
 
 function distTable(A) {
