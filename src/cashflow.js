@@ -46,7 +46,7 @@ function compute() {
   const online = P.map((p, i) => chanOf(p, mostOf(teamsOf[i])) !== 0);
   const keep = (pi) => S.online || !online[pi];
   const inv = RAW.inv.filter((r) => keep(r[0])), pay = RAW.pay.filter((r) => keep(r[0]));
-  const rows = new Map(), get = (pi) => { let x = rows.get(pi); if (!x) { x = { pi, name: P[pi], online: online[pi], invoiced: 0, nInv: 0, paid: 0, nPay: 0, left: 0, overdue: 0, oldest: 0, lastPay: '', lastPayV: 0, reps: [], inv90: 0, after: 0, age: AGE.map(() => 0) }; rows.set(pi, x); } return x; };
+  const rows = new Map(), get = (pi) => { let x = rows.get(pi); if (!x) { x = { pi, name: P[pi], online: online[pi], invoiced: 0, nInv: 0, paid: 0, nPay: 0, adj: 0, left: 0, overdue: 0, oldest: 0, lastPay: '', lastPayV: 0, reps: [], inv90: 0, after: 0, age: AGE.map(() => 0) }; rows.set(pi, x); } return x; };
   for (const r of inv) {
     const x = get(r[0]), d = r[1], due = r[2], total = r[3], left = r[4];
     if (inF(d)) { x.invoiced += total; if (total > 0) x.nInv++; }
@@ -56,13 +56,13 @@ function compute() {
     if (left > 0.005) { const late = due ? tn - dnum(due) : 0; if (late > 0) { x.overdue += left; x.oldest = Math.max(x.oldest, late); } const ai = AGE.findIndex((a) => late >= a[1] && late <= a[2]); x.age[ai < 0 ? 0 : ai] += left; }
   }
   for (const r of pay) {
-    const x = get(r[0]), d = r[1], v = r[2];
-    if (inF(d)) { x.paid += v; x.nPay++; }
+    const x = get(r[0]), d = r[1], v = r[2], cash = r[5] !== 1;
+    if (inF(d)) { if (cash) { x.paid += v; x.nPay++; } else x.adj += v; }
     if (d >= start) x.after -= v;
-    if (v > 0 && d >= x.lastPay) { x.lastPayV = d === x.lastPay ? x.lastPayV + v : v; x.lastPay = d; }
+    if (cash && v > 0 && d >= x.lastPay) { x.lastPayV = d === x.lastPay ? x.lastPayV + v : v; x.lastPay = d; }
   }
   const list = [...rows.values()].map((x) => ({ ...x, rep: mostOf(x.reps), opening: x.left - x.after, days: x.inv90 > 0 ? Math.round(x.left / (x.inv90 / 90)) : null })).filter((x) => x.invoiced || x.paid || Math.abs(x.left) > 0.5);
-  const monthly = months.map((k) => ({ k, inv: sum(inv.filter((r) => r[1].startsWith(k)), (r) => r[3]), cin: sum(pay.filter((r) => r[1].startsWith(k)), (r) => r[2]), cout: sum(RAW.out.filter((r) => r[0].startsWith(k)), (r) => r[1]) }));
+  const monthly = months.map((k) => ({ k, inv: sum(inv.filter((r) => r[1].startsWith(k)), (r) => r[3]), cin: sum(pay.filter((r) => r[5] !== 1 && r[1].startsWith(k) && r[2] > 0), (r) => r[2]), cout: sum(RAW.out.filter((r) => r[0].startsWith(k)), (r) => r[1]) }));
   const open = inv.filter((r) => r[4] > 0.005), due = [['Overdue', -1e9, -1], ['Due in the next 7 days', 0, 7], ['8–30 days', 8, 30], ['31–60 days', 31, 60], ['Later', 61, 1e9]].map(([l, lo, hi]) => ({ l, v: sum(open.filter((r) => { const dd = r[2] ? dnum(r[2]) - tn : 0; return dd >= lo && dd <= hi; }), (r) => r[4]) }));
   const age = AGE.map((a, i) => ({ l: a[0], v: sum(list, (x) => x.age[i]) }));
   const outKinds = {}; for (const r of RAW.out) if (inF(r[0])) outKinds[r[2]] = (outKinds[r[2]] || 0) + r[1];
@@ -86,14 +86,14 @@ export function cashPage(sec) {
   const hb = (l, v, max, cls = '') => `<div class="rv-hb ${cls}"><div class="rv-hbt"><span>${e(l)}</span><b>${e(money(v))}</b></div><div class="rv-hbtrack"><i style="width:${Math.max(0.5, (v / max) * 100).toFixed(1)}%"></i></div></div>`;
   return `<div class="rvw">
     <header class="rv-hero"><div><p class="eyebrow">Cash flow · live from Odoo</p><h1>Cash flow and what customers owe</h1>
-      <p class="muted">${e(range)}. Invoices and payments posted in Odoo Accounting, with VAT, because that is what customers pay. "Left" is what is still unpaid today on their invoices.</p></div></header>
+      <p class="muted">${e(range)}. Invoices and the money received on customer accounts in Odoo Accounting (bank and cash, including amounts matched straight from bank statements), with VAT, because that is what customers pay. "Left" is what is still unpaid today on their invoices.</p></div></header>
     <section class="panel rv-filters"><div class="rv-frow"><span class="rv-fl">Time frame</span>${seg('preset', S.preset, [['all', 'Last 12 months'], ['6', 'Last 6'], ['3', 'Last 3'], ['ytd', 'This year'], ['m', 'This month'], ['custom', 'Choose months']])}
       ${S.preset === 'custom' ? `<label class="rv-sel">From <select class="input" data-cfi="from">${all.map((m) => opt(m, A.from)).join('')}</select></label><label class="rv-sel">to <select class="input" data-cfi="to">${all.filter((m) => m >= A.from).map((m) => opt(m, A.to)).join('')}</select></label>` : ''}</div>
       <div class="rv-frow"><span class="rv-fl">Include</span><label class="rv-chk"><input type="checkbox" checked disabled> Distributors and pharmacies</label><label class="rv-chk"><input type="checkbox" data-cfi="online" ${S.online ? 'checked' : ''}> Shopify web shop, Noon and Amazon${!S.online && A.onlineLeft > 0.5 ? ` <span class="muted">(${e(M(A.onlineLeft))} owed)</span>` : ''}</label></div></section>
     ${(sec.notes || []).length ? `<div class="rv-warn">${sec.notes.map(e).join('<br>')}</div>` : ''}
     <div class="rv-tiles">${tile('Cash in from customers', 'EGP ' + M(t.cin), `invoiced EGP ${M(t.inv)} · collected ${pc(coll)}`)}${tile('Cash out', 'EGP ' + M(t.cout), Object.entries(A.outKinds).map(([k, v]) => `${k} ${M(v)}`).join(' · '))}${tile('Net cash', (t.cin - t.cout >= 0 ? '+' : '−') + 'EGP ' + M(Math.abs(t.cin - t.cout)), 'cash in minus cash out', t.cin - t.cout >= 0 ? '' : 'rv-hi')}
       ${tile('Owed to us today', 'EGP ' + M(t.left), `${int(t.customers)} customers`)}${tile('Overdue today', 'EGP ' + M(t.overdue), `${pc(t.left ? t.overdue / t.left : 0)} of what is owed · ${int(t.late)} customers`, 'rv-hi')}</div>
-    ${card('Cash in and out by month', bars, '', 'Cash out is every payment posted in Odoo for suppliers and refunds to customers; salaries or other costs paid outside Odoo payments are not included.')}
+    ${card('Cash in and out by month', bars, '', 'Cash out is money paid from bank and cash journals to suppliers, and money paid back to customers. Salaries, rent and other costs not booked against a supplier are not included.')}
     <div class="rv-two">${card('When the money owed falls due', `<div class="rv-hbs-list">${A.due.map((x, i) => hb(x.l, x.v, dueMax, i === 0 ? 'cf-late' : '')).join('')}</div>`, '', 'Open customer invoices by their due date.')}
       ${card('How late the money owed is', `<div class="rv-hbs-list">${A.age.map((x, i) => hb(x.l, x.v, ageMax, i ? 'cf-late' : '')).join('')}</div>`)}</div>
     ${distTable(A)}
@@ -116,7 +116,7 @@ function statement(A) {
   const x = A.list.find((r) => r.pi === S.sel); if (!x) return '';
   const pi = x.pi, start = A.from + '-01', end = A.to + '-31';
   const moves = [...A.inv.filter((r) => r[0] === pi && r[1] >= start && r[1] <= end).map((r) => ({ d: r[1], doc: r[5], kind: r[3] >= 0 ? 'Invoice' : 'Credit note', debit: r[3] > 0 ? r[3] : 0, credit: r[3] < 0 ? -r[3] : 0, due: r[2], left: r[4] })),
-    ...A.pay.filter((r) => r[0] === pi && r[1] >= start && r[1] <= end).map((r) => ({ d: r[1], doc: r[3], kind: r[2] >= 0 ? 'Payment' : 'Refund paid back', debit: r[2] < 0 ? -r[2] : 0, credit: r[2] > 0 ? r[2] : 0, journal: r[4] }))].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.kind.localeCompare(b.kind)));
+    ...A.pay.filter((r) => r[0] === pi && r[1] >= start && r[1] <= end).map((r) => ({ d: r[1], doc: r[3], kind: r[5] === 1 ? 'Adjustment (' + (r[4] || 'journal') + ')' : r[2] >= 0 ? 'Payment' : 'Money paid back', debit: r[2] < 0 ? -r[2] : 0, credit: r[2] > 0 ? r[2] : 0, journal: r[4] }))].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.kind.localeCompare(b.kind)));
   let bal = x.opening; for (const m of moves) { bal += m.debit - m.credit; m.bal = bal; }
   const open = A.inv.filter((r) => r[0] === pi && Math.abs(r[4]) > 0.005).sort((a, b) => (a[2] || '9') < (b[2] || '9') ? -1 : 1), tn = dnum(RAW.today);
   const pays = moves.filter((m) => m.kind === 'Payment');
@@ -131,7 +131,7 @@ function statement(A) {
     ${chart}
     <div class="rv-tools">${seg('view', S.view, [['open', `Open invoices (${open.length})`], ['pays', `Payments (${pays.length})`], ['moves', `Statement (${moves.length})`]])}${x.rep ? `<span class="muted">Salesperson: ${e(x.rep)}</span>` : ''}</div>
     <div class="tablewrap">${table}</div>${pager('mPage', page, pages)}`, '<button class="btn sm" data-cf="sel" data-v="">Close</button>',
-    'The statement starts from the balance at the start of the time frame (worked out back from what is owed today) and adds invoices and subtracts payments in date order. Payments not yet matched to an invoice in Odoo still lower the balance here.');
+    'The statement starts from the balance at the start of the time frame (worked out back from what is owed today) and adds invoices and subtracts payments in date order. Adjustments are entries on the customer account that are not bank or cash, such as write-offs, opening balances or netting; they change the balance but are not counted as paid.');
 }
 
 /* ---------- events ---------- */
