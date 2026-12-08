@@ -2764,3 +2764,5 @@ body{margin:0}
 .cf-late .rv-hbtrack i{background:var(--danger)}
 .cf-open td{background:var(--surface-2);font-style:italic}
 .cf-sal .rv-hbtrack i{background:var(--plum,#7A2F64)}
+.cf-wk{gap:10px;margin-top:6px}
+.cf-cellon{outline:2px solid var(--accent);outline-offset:-2px;border-radius:4px}

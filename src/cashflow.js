@@ -5,7 +5,7 @@ import { chanOf } from '../api/_reviewCore.js';
 let H = { money: (v) => String(Math.round(v)), esc: (s) => String(s ?? ''), rerender: () => {} };
 export function initCash(h) { H = { ...H, ...h }; }
 
-const S = { preset: 'all', from: '', to: '', online: false, q: '', sort: 'left', page: 0, sel: null, view: 'open', mPage: 0 };
+const S = { wk: null, wkm: null, wkPage: 0, wkBy: 'list', preset: 'all', from: '', to: '', online: false, q: '', sort: 'left', page: 0, sel: null, view: 'open', mPage: 0 };
 let RAW = null, MEMO = { key: '', val: null };
 const DAY = 86400000;
 
@@ -108,10 +108,27 @@ function whereCard(A) {
   const tot = sum(Object.values(A.outKinds)), mx = Math.max(1, ...Object.values(A.outKinds));
   if (!tot) return '';
   const bars = A.kinds.map((k) => `<div class="rv-hb${k === 'Salaries and staff' ? ' cf-sal' : ''}"><div class="rv-hbt"><span>${e(k)}</span><b>${e(money(A.outKinds[k]))} · ${pc(A.outKinds[k] / tot)}</b></div><div class="rv-hbtrack"><i style="width:${Math.max(0.5, (A.outKinds[k] / mx) * 100).toFixed(1)}%"></i></div></div>`).join('');
-  const table = `<div class="tablewrap"><table class="dt"><thead><tr><th>Paid for</th>${A.months.map((k) => `<th class="num">${e(mLabel(k))}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${A.kinds.map((k) => `<tr class="${k === 'Salaries and staff' ? 'rv-selrow' : ''}"><td>${e(k)}</td>${A.outByMonth.map((o) => `<td class="num">${o[k] ? e(M(o[k])) : ''}</td>`).join('')}<td class="num"><b>${e(M(A.outKinds[k]))}</b></td></tr>`).join('')}
+  const table = `<div class="tablewrap"><table class="dt"><thead><tr><th>Paid for</th>${A.months.map((k) => `<th class="num">${e(mLabel(k))}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${A.kinds.map((k) => `<tr class="${S.wk === k ? 'rv-selrow' : ''}"><td><button class="rv-link" data-cf="wk" data-v="${e(k)}">${e(k)}</button></td>${A.outByMonth.map((o, i) => `<td class="num${S.wk === k && S.wkm === A.months[i] ? ' cf-cellon' : ''}">${o[k] ? `<button class="rv-cell" data-cf="wkm" data-v="${e(k)}|${A.months[i]}">${e(M(o[k]))}</button>` : ''}</td>`).join('')}<td class="num"><b>${e(M(A.outKinds[k]))}</b></td></tr>`).join('')}
     <tr><td><b>All cash out</b></td>${A.outByMonth.map((o) => `<td class="num"><b>${e(M(sum(Object.values(o))))}</b></td>`).join('')}<td class="num"><b>${e(M(tot))}</b></td></tr></tbody></table></div>`;
-  return card('Where the cash went', `<div class="rv-hbs-list">${bars}</div>${table}`, '',
+  return card('Where the cash went', `<div class="rv-hbs-list">${bars}</div>${table}${S.wk ? wkDetail(A) : '<p class="rv-hint">Click a group to see every payment in it, or a month to see that month only.</p>'}`, '',
     'Each payment is put under what it was booked against in Odoo: supplier accounts are Suppliers; salary, wage, social insurance, bonus and commission accounts are Salaries and staff; and so on. A payment booked against several accounts is shared between them. If something is in the wrong group, the account name in Odoo decides it.');
+}
+
+function wkDetail(A) {
+  const Lb = RAW.labels || [], inF = (d) => d.slice(0, 7) >= A.from && d.slice(0, 7) <= A.to;
+  const rows = RAW.out.filter((r) => r[2] === S.wk && (S.wkm ? r[0].startsWith(S.wkm) : inF(r[0]))).map((r) => ({ d: r[0], v: r[1], acc: Lb[r[3]] || '', who: Lb[r[4]] || '', doc: r[5] || '', from: Lb[r[6]] || '', label: r[7] || '' }));
+  const tot = sum(rows, (r) => r.v), title = `${S.wk}${S.wkm ? ' · ' + mLabel(S.wkm, true) : ''}`;
+  const group = (key) => { const m = new Map(); for (const r of rows) { const k = r[key] || '–'; const x = m.get(k) || { k, v: 0, n: 0 }; x.v += r.v; x.n++; m.set(k, x); } return [...m.values()].sort((a, b) => b.v - a.v); };
+  let body;
+  if (S.wkBy === 'list') {
+    const list = [...rows].sort((a, b) => (a.d < b.d ? 1 : -1)), per = 20, pages = Math.ceil(list.length / per), page = Math.min(S.wkPage, Math.max(0, pages - 1));
+    body = `<div class="tablewrap"><table class="dt"><thead><tr><th>Date</th><th>Paid to</th><th>Booked against</th><th>Description</th><th>Paid from</th><th>Entry</th><th class="num">Amount</th></tr></thead><tbody>${list.slice(page * per, page * per + per).map((r) => `<tr><td>${e(fDate(r.d))}</td><td><bdi>${e(r.who || '–')}</bdi></td><td>${e(r.acc)}</td><td class="muted"><bdi>${e(r.label)}</bdi></td><td class="muted">${e(r.from)}</td><td class="mono">${e(r.doc)}</td><td class="num"><b>${money(r.v)}</b></td></tr>`).join('')}</tbody></table></div>${pager('wkPage', page, pages)}`;
+  } else {
+    const g = group(S.wkBy === 'acc' ? 'acc' : S.wkBy === 'who' ? 'who' : 'from'), mx = Math.max(1, ...g.map((x) => x.v));
+    body = `<div class="rv-hbs-list">${g.slice(0, 30).map((x) => `<div class="rv-hb"><div class="rv-hbt"><span><bdi>${e(x.k)}</bdi></span><b>${e(money(x.v))} · ${pc(tot ? x.v / tot : 0)}</b></div><div class="rv-hbtrack"><i style="width:${Math.max(0.5, (x.v / mx) * 100).toFixed(1)}%"></i></div><span class="rv-hbs">${x.n} payment${x.n === 1 ? '' : 's'}</span></div>`).join('')}</div>`;
+  }
+  return `<div class="rv-detail cf-wk"><div class="rv-ch"><b>${e(title)}: ${e(money(tot))} in ${int(rows.length)} payments</b><button class="btn sm" data-cf="wk" data-v="">Close</button></div>
+    <div class="rv-tools">${seg('wkBy', S.wkBy, [['list', 'Every payment'], ['acc', 'By account'], ['who', 'By who was paid'], ['from', 'By bank or cash box']])}${S.wkm ? `<button class="btn sm" data-cf="wkm" data-v="${e(S.wk)}|">Whole time frame</button>` : ''}</div>${body}</div>`;
 }
 
 function distTable(A) {
@@ -153,6 +170,10 @@ document.addEventListener('click', (ev) => {
   const b = ev.target.closest && ev.target.closest('[data-cf]'); if (!b || !RAW) return;
   const a = b.dataset.cf, v = b.dataset.v;
   if (a === 'preset') { S.preset = v; if (v === 'custom') { S.from = S.from || RAW.months[0]; S.to = S.to || RAW.months[RAW.months.length - 1]; } S.page = 0; S.mPage = 0; }
+  else if (a === 'wk') { S.wk = !v || (S.wk === v && !S.wkm) ? null : v; S.wkm = null; S.wkPage = 0; }
+  else if (a === 'wkm') { const [k, m] = v.split('|'); S.wk = k; S.wkm = m || null; S.wkPage = 0; }
+  else if (a === 'wkBy') { S.wkBy = v; S.wkPage = 0; }
+  else if (a === 'wkPage') S.wkPage = +v;
   else if (a === 'sort') { S.sort = v; S.page = 0; }
   else if (a === 'page') S.page = +v;
   else if (a === 'sel') { S.sel = v === '' || S.sel === +v ? null : +v; S.view = 'open'; S.mPage = 0; H.rerender(); if (S.sel !== null) { const el = document.querySelectorAll('.rv-card'); el[el.length - 1] && el[el.length - 1].scrollIntoView({ block: 'start', behavior: 'smooth' }); } return; }

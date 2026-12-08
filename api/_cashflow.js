@@ -48,10 +48,11 @@ export function compactCash({ moves, pays, outs, ins = [], today }) {
   const inv = moves.filter((m) => m.date).map((m) => [at(m.cust), m.date, m.due || '', r2(m.total), r2(m.left), m.name, rep(m.rep), team(m.team)]);
   // settlements on customer accounts: [partner, date, amount (money paid back is negative), document, journal, kind (0 bank or cash, 1 other: write-off, netting...)]
   const pay = pays.filter((p) => p.date).map((p) => [at(p.cust), p.date, r2(p.amount), p.name || '', p.journal || '', p.kind ? 1 : 0]);
-  // money out and money in through bank and cash, by purpose: [date, amount, purpose]
-  const out = outs.filter((p) => p.date).map((p) => [p.date, r2(p.amount), p.kind]);
+  // money out and money in through bank and cash, by purpose: [date, amount, purpose, account, paid to, document, paid from, label]
+  const L = [], lIdx = new Map(), li = (v) => { const k = v || ''; if (!lIdx.has(k)) { lIdx.set(k, L.length); L.push(k); } return lIdx.get(k); };
+  const out = outs.filter((p) => p.date).map((p) => [p.date, r2(p.amount), p.kind, li(p.acc), li(p.who), p.doc || '', li(p.journal), (p.label || '').slice(0, 80)]);
   const cin = ins.filter((p) => p.date).map((p) => [p.date, r2(p.amount), p.kind]);
-  return { today: T, months, partners: P, reps: R, teams: TM, inv, pay, out, cin };
+  return { today: T, months, partners: P, reps: R, teams: TM, inv, pay, out, cin, labels: L };
 }
 
 export async function buildCash(cfg, today) {
@@ -70,7 +71,7 @@ export async function buildCash(cfg, today) {
   const [rm, rr, rpay, journals] = await Promise.all([
     sr(cfg, 'account.move', moveDom, moveF, { app: 'Accounting', limit: 60000 }),
     sr(cfg, 'account.move.line', lineDom('asset_receivable', ['out_invoice', 'out_refund']), lineF, { app: 'Accounting', limit: 100000 }),
-    sr(cfg, 'account.move.line', [['journal_id.type', 'in', ['bank', 'cash']], ['parent_state', '=', 'posted'], ['date', '>=', start], ['date', '<=', T]], ['date', 'move_id', 'account_id', 'debit', 'credit'], { app: 'Accounting', limit: 150000 }),
+    sr(cfg, 'account.move.line', [['journal_id.type', 'in', ['bank', 'cash']], ['parent_state', '=', 'posted'], ['date', '>=', start], ['date', '<=', T]], ['date', 'move_id', 'account_id', 'debit', 'credit', 'partner_id', 'journal_id', 'name'], { app: 'Accounting', limit: 150000 }),
     sr(cfg, 'account.journal', [], ['name', 'type'], { app: 'Accounting', limit: 500 }).catch(() => []),
   ]);
   if (rm.length >= 60000) notes.push('More than 60,000 invoices: only the first 60,000 were read.');
@@ -105,13 +106,13 @@ export async function buildCash(cfg, today) {
     const sides = lines.map((l) => { const a = acc.get(nid(l.account_id)) || { name: nm(l.account_id), account_type: '' }; return { l, a, money: isMoneySide(a) }; });
     const net = sides.filter((x) => x.money).reduce((t, x) => t + n0(x.l.debit) - n0(x.l.credit), 0), other = sides.filter((x) => !x.money);
     if (Math.abs(net) < 0.005 || !other.length) continue;
-    const date = lines[0].date, dir = net < 0 ? 'out' : 'in';
+    const date = lines[0].date, dir = net < 0 ? 'out' : 'in', moneyLine = sides.find((x) => x.money), jName = nm((moneyLine || sides[0]).l.journal_id), doc = nm(lines[0].move_id);
     // share the money by the counterpart lines on the matching side (debits for money out, credits for money in)
-    const parts = other.map((x) => ({ acc: x.a, kind: purposeOf(x.a, dir), v: dir === 'out' ? n0(x.l.debit) - n0(x.l.credit) : n0(x.l.credit) - n0(x.l.debit) })).filter((x) => x.v > 0);
+    const parts = other.map((x) => ({ acc: x.a, who: x.l.partner_id ? who(x.l.partner_id) : '', label: x.l.name || '', kind: purposeOf(x.a, dir), v: dir === 'out' ? n0(x.l.debit) - n0(x.l.credit) : n0(x.l.credit) - n0(x.l.debit) })).filter((x) => x.v > 0);
     const tot = parts.reduce((t, x) => t + x.v, 0); if (!tot) continue;
     for (const x of parts) {
       const amount = (Math.abs(net) * x.v) / tot;
-      (dir === 'out' ? outs : ins).push({ date, amount, kind: x.kind });
+      (dir === 'out' ? outs : ins).push({ date, amount, kind: x.kind, acc: ((x.acc.code ? x.acc.code + ' ' : '') + (x.acc.name || '')).trim(), who: x.who, label: x.label, doc, journal: jName });
       if (x.kind === 'Other' || x.kind === 'Other money in') { const k = dir + '|' + (x.acc.code || '') + ' ' + (x.acc.name || '') + ' [' + (x.acc.account_type || '?') + ']'; otherAcc.set(k, (otherAcc.get(k) || 0) + amount); }
     }
   }
