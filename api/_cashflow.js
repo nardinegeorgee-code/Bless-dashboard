@@ -13,14 +13,21 @@ const addM = (k, n) => { const [y, m] = k.split('-').map(Number), t = new Date(D
 export const CASH_MONTHS = 12; // full months before the current one
 
 /** Bank, cash and the "outstanding" / in-transit accounts that money passes through. */
-export const isMoneySide = (a) => a.account_type === 'asset_cash' || /outstanding|transit|liquidity transfer|معلق|تحت التحصيل|عهد|عهدة|collectors|cash on hand/i.test(a.name || '');
+export const isMoneySide = (a) => {
+  const t = a.account_type || '', n = a.name || '';
+  if (t === 'asset_cash') return true;
+  if (!t.startsWith('asset')) return false;
+  // Cash boxes and banks kept as current assets (codes 1010..., e.g. "Cash box- EGP", "NBE-EGP-..."), suspense,
+  // outstanding and in-transit accounts, and cheques received waiting to be cashed.
+  return /^1010/.test(String(a.code || '')) || /cash box|cash\b|bank|nbe|aaib|qnb|suspense|outstanding|transit|liquidity transfer|collectors|notes receivable|cheques? received|خزينة|خزنة|بنك|معلق|تحت التحصيل|عهد|عهدة|اوراق قبض|أوراق قبض/i.test(n);
+};
 /** What a payment was for, from the account on the other side. Order matters: salaries before other costs. */
 export function purposeOf(a, dir = 'out') {
   const t = a.account_type || '', n = (a.name || '').toLowerCase();
   if (dir === 'in') return t === 'asset_receivable' ? 'Customers' : /loan|قرض/.test(n) ? 'Loans received' : t === 'equity' || t === 'equity_unaffected' ? 'Owners' : 'Other money in';
-  if (t === 'liability_payable') return 'Suppliers';
+  if (t === 'liability_payable' || /notes payable|cheques? (issued|payable)|اوراق دفع|أوراق دفع|شيكات/.test(n)) return 'Suppliers';
   if (t === 'asset_receivable') return 'Refunds to customers';
-  if (/salar|wage|payroll|s&w|social insurance|bonus|incentive|commission|kpi|staff|employee|اجور|أجور|مرتب|رواتب|تأمينات|حوافز|مكافآت/.test(n)) return 'Salaries and staff';
+  if (/salar|wage|payroll|s&w|social insurance|bonus|incentive|commission|kpi|staff|employee|exit dues|end of service|اجور|أجور|مرتب|رواتب|تأمينات|حوافز|مكافآت|نهاية الخدمة/.test(n)) return 'Salaries and staff';
   if (/rent|ايجار|إيجار/.test(n)) return 'Rent';
   if (/loan|interest|قرض|فوائد|فائدة/.test(n)) return 'Loans and interest';
   if (/\btax|vat|ضريب|zakat|زكاة/.test(n)) return 'Taxes';
