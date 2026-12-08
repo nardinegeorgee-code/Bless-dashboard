@@ -30,15 +30,23 @@ export async function buildSalaries(cfg, today) {
   const notes = [];
   const ef = await fieldsOf(cfg, 'hr.employee').catch(() => null), has = (f) => !ef || ef.has(f);
   const custom = ef ? [...ef].filter((f) => /^x_/.test(f) && /salar|wage|pay|راتب|مرتب/i.test(f)) : [];
-  const empF = ['name', 'department_id', 'job_id', 'active', ...['work_contact_id', 'address_home_id', 'first_contract_date'].filter(has), ...custom];
+  const empF = ['name', 'department_id', 'job_id', 'active', ...['work_contact_id', 'first_contract_date'].filter(has), ...custom];
   const [emps, contracts, slips, cash] = await Promise.all([
-    sr(cfg, 'hr.employee', ['|', ['active', '=', true], ['active', '=', false]], empF, { app: 'Employees', limit: 5000 }),
     (async () => {
-      const cf = await fieldsOf(cfg, 'hr.contract').catch(() => null); if (!cf) return null;
+      // Newer Odoo keeps contract details (wage, contract dates) on hr.version, which the dashboard's login may not
+      // be allowed to read; then fall back to the basic employee fields.
+      const dom = ['|', ['active', '=', true], ['active', '=', false]];
+      for (const f of [empF, ['name', 'department_id', 'job_id', 'active', ...(has('work_contact_id') ? ['work_contact_id'] : [])], ['name', 'department_id', 'job_id', 'active'], ['name', 'active']]) {
+        try { return await sr(cfg, 'hr.employee', dom, f, { app: 'Employees', limit: 5000 }); } catch (err) { if (!/access|not allowed|permission/i.test(String(err.message || err))) throw err; notes.push('Some employee details (such as the contract salary) are not open to the dashboard\'s Odoo login, so only the basic details are shown.'); }
+      }
+      return [];
+    })(),
+    (async () => {
+      const cf = await fieldsOf(cfg, 'hr.contract').catch(() => null); if (!cf || !cf.size) return null;
       return sr(cfg, 'hr.contract', [['state', 'in', ['open', 'close', 'draft']]], ['employee_id', 'wage', 'state', 'date_start', 'date_end', 'name'].filter((f) => cf.has(f)), { app: 'Employees', limit: 10000 });
     })().catch(() => null),
     (async () => {
-      const pf = await fieldsOf(cfg, 'hr.payslip').catch(() => null); if (!pf) return null;
+      const pf = await fieldsOf(cfg, 'hr.payslip').catch(() => null); if (!pf || !pf.size) return null;
       const T = String(today).slice(0, 10), y = Number(T.slice(0, 4)), start = `${y - 1}-${T.slice(5, 7)}-01`;
       return { f: pf, rows: await sr(cfg, 'hr.payslip', [['state', 'in', ['done', 'paid', 'verify']], ['date_from', '>=', start]], ['employee_id', 'date_from', 'date_to', 'state', ...['net_wage', 'gross_wage', 'basic_wage'].filter((f) => pf.has(f))], { app: 'Payroll', limit: 20000 }) };
     })().catch(() => null),
@@ -63,7 +71,7 @@ export async function buildSalaries(cfg, today) {
     const c = cur.get(e.id);
     return { ...e, wage: c ? r2(n0(c.wage)) : e.custom ? r2(e.custom) : 0, wageFrom: c ? (c.state === 'open' ? 'Contract' : 'Last contract') : e.custom ? 'Employee record' : '', contractStart: c ? c.date_start || '' : '' };
   });
-  return { months: raw.months, today: raw.today, employees, pays: matched.map((p) => [p.emp, p.d, r2(p.v), p.acc, p.who, p.label, p.from, p.doc]), payslips, hasContracts: !!contracts, hasSlips: !!slips, notes: [...notes, ...(cash.notes || [])] };
+  return { months: raw.months, today: raw.today, employees, pays: matched.map((p) => [p.emp, p.d, r2(p.v), p.acc, p.who, p.label, p.from, p.doc]), payslips, hasContracts: !!contracts, hasSlips: !!slips, notes: [...new Set([...notes, ...(cash.notes || [])])] };
 }
 
 export function salarySections(cfg, ctx, { section }) {
