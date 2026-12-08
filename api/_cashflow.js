@@ -46,7 +46,8 @@ export async function buildCash(cfg, today) {
   ]);
   if (rm.length >= 60000) notes.push('More than 60,000 invoices: only the first 60,000 were read.');
   if (rr.length >= 100000 || rpay.length >= 100000) notes.push('More than 100,000 account lines: only the first 100,000 were read.');
-  const jType = new Map(journals.map((j) => [j.id, j.type])), isCash = (l) => ['bank', 'cash'].includes(jType.get(nid(l.journal_id)));
+  // Bank and cash journals, plus cheques received (notes receivable), count as money paid.
+  const jType = new Map(journals.map((j) => [j.id, j.type])), isCash = (l) => ['bank', 'cash'].includes(jType.get(nid(l.journal_id))) || /notes? receivable|cheque|check|شيك|اوراق قبض|أوراق قبض/i.test(nm(l.journal_id));
   // Count a company's branches and contacts under the company.
   const pids = [...new Set([...rm.map((m) => nid(m.partner_id)), ...rr.map((p) => nid(p.partner_id))].filter(Boolean))], part = new Map();
   for (let i = 0; i < pids.length; i += 500) {
