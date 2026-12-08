@@ -2750,3 +2750,16 @@ body{margin:0}
 .rv-puhead .no b{color:var(--danger)}
 .rv-zero .rv-hbt span{color:var(--muted)}
 .rv-nosold{color:var(--danger)!important;font-weight:700}
+/* Cash flow (Odoo tab "cash", src/cashflow.js) */
+.cf-g{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:6px;align-items:end;height:240px;padding-top:6px}
+.cf-g.sm{height:150px}
+.cf-gm{display:grid;grid-template-rows:1fr auto auto;height:100%;min-width:0;gap:2px}
+.cf-gb{display:flex;align-items:flex-end;justify-content:center;gap:2px;height:100%}
+.cf-gb i{display:block;width:30%;max-width:16px;border-radius:4px 4px 1px 1px;min-height:1px}
+.cf-gb .inv,.rv-sw.cf-inv{background:var(--line,#E6D3D8)}
+.cf-gb .in,.rv-sw.cf-in{background:var(--accent)}
+.cf-gb .out,.rv-sw.cf-out{background:var(--plum,#7A2F64)}
+.cf-net{font-size:.66rem;font-weight:700;text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
+.cf-net.up{color:var(--ok)}.cf-net.down{color:var(--danger)}
+.cf-late .rv-hbtrack i{background:var(--danger)}
+.cf-open td{background:var(--surface-2);font-style:italic}
