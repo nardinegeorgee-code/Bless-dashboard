@@ -2,6 +2,7 @@ import { gameApi } from './_game.js';
 import { quotesApi, quoteCounts } from './_quotes.js';
 import { stockApi, stockLive } from './_stock.js';
 import { trackApi } from './_track.js';
+import { monitorApi } from './_monitor.js';
 import { lastSync } from './_sync.js';
 import { route, allow, db, getUser, mapUser, mapInstruction, mapSubmission, mapComment, mapRevision } from './_lib.js';
 
@@ -9,10 +10,11 @@ import { route, allow, db, getUser, mapUser, mapInstruction, mapSubmission, mapC
 // the Super Admin gets everything; everyone else gets the team list,
 // the instructions addressed to them and their own uploads.
 export default route(async (req, res) => {
-  allow(req, req.query.game || req.query.q || req.query.st || req.query.lt ? ['GET', 'POST'] : ['GET']);
+  allow(req, req.query.game || req.query.q || req.query.st || req.query.lt || req.query.tm ? ['GET', 'POST'] : ['GET']);
   res.setHeader('Cache-Control', 'no-store');
   if (req.query.game) return gameApi(req, res);
   if (req.query.q) return quotesApi(req, res); // quotations, approvals, invoices and the warehouse queue
+  if (req.query.tm) return monitorApi(req, res); // Team Monitor: shifts, activity, screenshots, remote controls
   if (req.query.lt) return trackApi(req, res); // live map: positions from the salespeople's Hub app
   if (req.query.st) return stockApi(req, res); // inventory (preview until the Super Admin makes it live)
   const q = db();
