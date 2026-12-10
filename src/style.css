@@ -2834,3 +2834,34 @@ body{margin:0}
 .tm-sample{font-style:normal;font-size:.62rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;background:var(--accent-soft);color:var(--accent);padding:2px 7px;border-radius:999px;vertical-align:middle;font-family:var(--f-body,inherit)}
 .tm-shot.inst{border:2px solid var(--accent);background:var(--accent-soft)}.tm-shot.inst b{color:var(--accent)}
 .tm-c-mixed{background:#fdf0d5;color:#8a5a00}.tm-split{display:flex;gap:6px;flex-wrap:wrap;white-space:normal!important}.tm-split i{font-style:normal;font-weight:600;font-size:.68rem;padding:1px 7px;border-radius:999px}
+
+/* ---------- Cash flow v2 ---------- */
+.cf-tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:2px 0 4px;position:sticky;top:0;z-index:5;background:var(--bg);padding-top:6px}
+.cf-tabs button{background:none;border:0;border-bottom:3px solid transparent;padding:10px 16px;font:inherit;font-weight:600;color:var(--muted);cursor:pointer;margin-bottom:-1px}
+.cf-tabs button:hover{color:var(--ink)}
+.cf-tabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
+.cf-fnote{margin:0}
+.cf-src{display:inline-block;font-size:.64rem;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;vertical-align:middle}
+.cf-s-b2b{background:#e7eefc;color:#2e4f8f}.cf-s-shop{background:#e2f3e8;color:#1d6b3c}.cf-s-mkt{background:#fdf0d5;color:#8a5a00}.cf-s-oth{background:var(--surface-2);color:var(--muted)}
+.cf-lab{font-size:.72rem;max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf-mt{font-size:.8rem}.cf-mt th,.cf-mt td{padding:7px 8px}.cf-mt th{font-size:.62rem}.cf-mt td:first-child{white-space:nowrap;position:sticky;left:0;background:var(--surface);z-index:1}
+.cf-mt .cf-dim td{color:var(--muted)}
+.cf-mt .cf-sub td{color:var(--muted);font-size:.8rem}
+.cf-mt .cf-inr td:not(:first-child){color:var(--ok)}
+.cf-mt .cf-outr td:not(:first-child){color:var(--danger)}
+.cf-mt .cf-netr td{border-top:2px solid var(--ink);font-weight:700}
+.cf-mt .cf-bal td{background:var(--surface-2);font-weight:600}
+.cf-o .rv-hbtrack i{background:var(--plum,#7A2F64);opacity:.75}
+.cf-hbb{display:block;width:100%;background:none;border:0;padding:4px 6px;margin:0 -6px;border-radius:8px;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.cf-hbb:hover{background:var(--surface-2)}.cf-hbb.on{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+.cf-bals{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.cf-balg{display:grid;gap:2px;align-content:start;background:var(--surface-2);border-radius:12px;padding:12px 14px}
+.cf-balh{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 8px;font-weight:700;padding-bottom:6px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.cf-balh span{font-family:var(--f-mono);font-size:.68rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:500;align-self:center}
+.cf-balr{display:flex;justify-content:space-between;gap:10px;font-size:.84rem;padding:3px 0}
+.cf-balr span{font-variant-numeric:tabular-nums;white-space:nowrap}
+.cf-split{display:flex;height:10px}.cf-split i{background:var(--accent);height:100%}.cf-split i.late{background:var(--danger)}
+@media (max-width:760px){.cf-tabs{overflow-x:auto;flex-wrap:nowrap}.cf-tabs button{padding:9px 12px;white-space:nowrap}}
+.rvw>*,.rvw .rv-card,.rv-two>*{min-width:0;max-width:100%}
+.rvw{grid-template-columns:minmax(0,1fr)}
+.rv-hbt span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rv-hbt b{flex:none}

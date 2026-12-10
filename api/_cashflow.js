@@ -38,21 +38,23 @@ export function purposeOf(a, dir = 'out') {
 }
 
 /** Compact the Odoo rows (pure, so it can be tested without Odoo). */
-export function compactCash({ moves, pays, outs, ins = [], today }) {
+export function compactCash({ moves, pays, outs, ins = [], balances = [], today }) {
   const T = String(today).slice(0, 10), cur = T.slice(0, 7), months = [];
   for (let i = CASH_MONTHS; i >= 0; i--) months.push(addM(cur, -i));
   const P = [], pIdx = new Map(), at = (name) => { if (!pIdx.has(name)) { pIdx.set(name, P.length); P.push(name); } return pIdx.get(name); };
   const R = [], rIdx = new Map(), rep = (name) => { const k = name || ''; if (!rIdx.has(k)) { rIdx.set(k, R.length); R.push(k); } return rIdx.get(k); };
   const TM = [], tIdx = new Map(), team = (name) => { const k = name || ''; if (!tIdx.has(k)) { tIdx.set(k, TM.length); TM.push(k); } return tIdx.get(k); };
-  // invoices and credit notes: [partner, 'YYYY-MM-DD' date, due, total (credit notes negative), left (negative for an open credit), name, rep, team]
-  const inv = moves.filter((m) => m.date).map((m) => [at(m.cust), m.date, m.due || '', r2(m.total), r2(m.left), m.name, rep(m.rep), team(m.team)]);
+  const CR = [], cIdx = new Map(), cre = (name) => { const k = name || ''; if (!cIdx.has(k)) { cIdx.set(k, CR.length); CR.push(k); } return cIdx.get(k); };
+  // invoices and credit notes: [partner, 'YYYY-MM-DD' date, due, total (credit notes negative), left (negative for an open credit), name, rep, team, created by, bot (1 = made automatically, e.g. Shopify orders by OdooBot)]
+  const inv = moves.filter((m) => m.date).map((m) => [at(m.cust), m.date, m.due || '', r2(m.total), r2(m.left), m.name, rep(m.rep), team(m.team), cre(m.by), m.bot ? 1 : 0]);
   // settlements on customer accounts: [partner, date, amount (money paid back is negative), document, journal, kind (0 bank or cash, 1 other: write-off, netting...)]
   const pay = pays.filter((p) => p.date).map((p) => [at(p.cust), p.date, r2(p.amount), p.name || '', p.journal || '', p.kind ? 1 : 0]);
   // money out and money in through bank and cash, by purpose: [date, amount, purpose, account, paid to, document, paid from, label]
   const L = [], lIdx = new Map(), li = (v) => { const k = v || ''; if (!lIdx.has(k)) { lIdx.set(k, L.length); L.push(k); } return lIdx.get(k); };
   const out = outs.filter((p) => p.date).map((p) => [p.date, r2(p.amount), p.kind, li(p.acc), li(p.who), p.doc || '', li(p.journal), (p.label || '').slice(0, 80)]);
-  const cin = ins.filter((p) => p.date).map((p) => [p.date, r2(p.amount), p.kind]);
-  return { today: T, months, partners: P, reps: R, teams: TM, inv, pay, out, cin, labels: L };
+  // money in through bank and cash, same shape as money out: [date, amount, kind, account, from who, document, paid into, label]
+  const cin = ins.filter((p) => p.date).map((p) => [p.date, r2(p.amount), p.kind, li(p.acc), li(p.who), p.doc || '', li(p.journal), (p.label || '').slice(0, 80)]);
+  return { today: T, months, partners: P, reps: R, teams: TM, creators: CR, inv, pay, out, cin, labels: L, balances: (balances || []).map((b) => [b.name, r2(b.v), b.type]) };
 }
 
 export async function buildCash(cfg, today) {
@@ -61,7 +63,7 @@ export async function buildCash(cfg, today) {
   // Salesperson: a field that names the real person wins over the Odoo login that typed the invoice (same rule as the Salespeople tab).
   let meta = {}; try { meta = await call(cfg, 'account.move', 'fields_get', [], { attributes: ['string', 'type', 'relation'] }); } catch (err) { /* invoice_user_id only */ }
   const repFields = Object.entries(meta).filter(([k, f]) => ['many2one', 'char', 'selection'].includes(f.type) && f.relation !== 'crm.team' && k !== 'invoice_user_id' && k !== 'user_id' && /sales\s*-?\s*(person|rep|man|agent)/i.test(String(f.string)) && !/approv|status|state|stage|confirm|check|manag|leader|customer|partner|current/i.test(String(f.string))).map(([k]) => k);
-  const moveF = ['name', 'partner_id', 'move_type', 'invoice_date', 'invoice_date_due', 'amount_total_signed', 'amount_residual_signed', 'payment_state', 'invoice_user_id', ...repFields, ...(has('team_id') ? ['team_id'] : [])];
+  const moveF = ['name', 'partner_id', 'move_type', 'invoice_date', 'invoice_date_due', 'amount_total_signed', 'amount_residual_signed', 'payment_state', 'invoice_user_id', 'create_uid', ...repFields, ...(has('team_id') ? ['team_id'] : [])];
   // Every invoice in the period, plus older ones that are still not fully paid (they make up what is owed today).
   const moveDom = [['move_type', 'in', ['out_invoice', 'out_refund']], ['state', '=', 'posted'], '|', ['invoice_date', '>=', start], ['payment_state', 'in', ['not_paid', 'partial']]];
   // Money received and paid is read from the customer and supplier account lines, not only from Odoo
@@ -87,7 +89,9 @@ export async function buildCash(cfg, today) {
   const val = (m, f) => { const v = m[f]; return Array.isArray(v) ? nm(v) : typeof v === 'string' ? v.trim() : ''; };
   const filled = Object.fromEntries(repFields.map((f) => [f, rm.filter((m) => val(m, f)).length])), order = [...repFields].sort((a2, b2) => filled[b2] - filled[a2]);
   const repOf = (m) => { for (const f of order) if (val(m, f)) return val(m, f); const u = nm(m.invoice_user_id); return /shared|desk|admin|odoobot/i.test(u) ? '' : u; };
-  const moves = rm.map((m) => ({ cust: who(m.partner_id), date: m.invoice_date || '', due: m.invoice_date_due || '', total: n0(m.amount_total_signed), left: n0(m.amount_residual_signed), name: m.name, rep: repOf(m), team: nm(m.team_id) }));
+  // Made automatically (no person typed it): created by OdooBot / the system user, or in the Shopify sales team.
+  const BOT = /odoo\s*bot|__system__|^system$|public user|shopify/i;
+  const moves = rm.map((m) => { const by = nm(m.create_uid) || nm(m.invoice_user_id) || ''; return { cust: who(m.partner_id), date: m.invoice_date || '', due: m.invoice_date_due || '', total: n0(m.amount_total_signed), left: n0(m.amount_residual_signed), name: m.name, rep: repOf(m), team: nm(m.team_id), by, bot: BOT.test(by) || BOT.test(nm(m.invoice_user_id)) || /shopify/i.test(nm(m.team_id)) }; });
   const pays = [], outs = [], ins = [], otherAcc = new Map();
   for (const l of rr) {
     const v = n0(l.credit) - n0(l.debit); if (!v) continue;
@@ -116,9 +120,19 @@ export async function buildCash(cfg, today) {
       if (x.kind === 'Other' || x.kind === 'Other money in') { const k = dir + '|' + (x.acc.code || '') + ' ' + (x.acc.name || '') + ' [' + (x.acc.account_type || '?') + ']'; otherAcc.set(k, (otherAcc.get(k) || 0) + amount); }
     }
   }
+  // what is in each bank, cash box and in-transit account today
+  let balances = [];
+  try {
+    const accs = (await sr(cfg, 'account.account', [], ['code', 'name', 'account_type'], { app: 'Accounting', limit: 5000 })).filter(isMoneySide);
+    if (accs.length) {
+      const g = await call(cfg, 'account.move.line', 'read_group', [[['account_id', 'in', accs.map((a) => a.id)], ['parent_state', '=', 'posted'], ['date', '<=', T]], ['balance:sum'], ['account_id']], { lazy: false });
+      const byId = new Map(accs.map((a) => [a.id, a]));
+      balances = g.map((x) => { const a = byId.get(nid(x.account_id)) || {}, n = String(a.name || nm(x.account_id)); return { name: ((a.code ? a.code + ' ' : '') + n).trim(), v: n0(x.balance), type: a.account_type === 'asset_cash' || /^1010/.test(String(a.code || '')) || /cash|bank|nbe|aaib|qnb|cib|خزين|خزن|بنك/i.test(n) ? (/cash box|cash\b|خزين|خزن|عهد/i.test(n) ? 'cash' : 'bank') : /cheque|notes receivable|اوراق قبض|أوراق قبض|شيك/i.test(n) ? 'cheques' : 'transit' }; }).filter((b) => Math.abs(b.v) >= 0.5).sort((a, b) => b.v - a.v);
+    }
+  } catch (err) { notes.push('Bank and cash balances could not be read: ' + String(err.message || err).slice(0, 120)); }
   // the accounts behind 'Other', biggest first, so they can be checked and named
   const others = [...otherAcc.entries()].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v]) => { const [dir, acc] = k.split('|'); return { dir, acc, v: r2(v) }; });
-  return { raw: compactCash({ moves, pays, outs, ins, today: T }), others, notes };
+  return { raw: compactCash({ moves, pays, outs, ins, balances, today: T }), others, notes };
 }
 
 export function cashSections(cfg, ctx, { section }) {
