@@ -70,7 +70,7 @@ function personCard(p) {
   const [lab, cls] = STATE[p.state] || STATE.offline, spark = (p.spark || []).map((b) => `<i class="${b ? 'tm-b-' + (b.s === 'active' ? b.c : b.s) : ''}" style="height:${b ? Math.max(12, b.i) : 6}%"></i>`).join('');
   const now = p.now && p.state !== 'offline' ? `<div class="tm-now ${p.now.blocked ? 'blocked' : 'tm-c-' + p.now.category}"><b>${e(p.now.app || '–')}</b><span>${e(p.now.domain || p.now.title || '')}</span></div>` : `<div class="tm-now muted"><span>${p.state === 'offline' ? (p.since ? 'Last seen ' + e(ago(p.since)) + ' ago' : 'Not seen today') : 'No activity yet'}</span></div>`;
   return `<button type="button" class="tm-card ${cls}${T.sel === p.id ? ' sel' : ''}" data-tm="person" data-v="${e(p.id)}">
-    <div class="tm-ch"><span class="tm-av">${H.avatar(p.avatar)}<i class="tm-dot"></i></span><span class="tm-who"><b>${e(p.name)}</b><span>${e(roleLabel(p.role))}</span></span><span class="tm-st"><b>${lab}</b><span>${p.since && p.state !== 'offline' ? e(ago(p.since)) : ''}</span></span></div>
+    <div class="tm-ch"><span class="tm-av">${H.avatar(p.avatar)}<i class="tm-dot"></i></span><span class="tm-who"><b>${e(p.name)}${p.sample ? ' <em class="tm-sample">Sample</em>' : ''}</b><span>${e(roleLabel(p.role))}</span></span><span class="tm-st"><b>${lab}</b><span>${p.since && p.state !== 'offline' ? e(ago(p.since)) : ''}</span></span></div>
     ${now}
     <div class="tm-spark" title="Last 3 hours in 10-minute blocks">${spark || '<span class="muted">No activity in the last 3 hours</span>'}</div>
     <div class="tm-meta"><span>${p.device ? devIco(p.device.kind) + ' ' + e(p.device.name || p.device.kind) : p.devices ? '💻 ' + p.devices + ' device' + (p.devices > 1 ? 's' : '') : 'No device paired'}</span><span>${hm(p.tot.active)} active</span><span>${p.productivity === null ? '–' : p.productivity + '% productive'}</span><span>${p.intensity}% intensity</span></div></button>`;
@@ -106,7 +106,7 @@ function drawer() {
   }
   const isToday = !T.date || T.date === T.data.today;
   return `<div class="tm-scrim" data-tm="close"></div><aside class="tm-drawer" role="dialog" aria-label="${e(p.name)}">
-    <div class="tm-dh"><span class="tm-av">${H.avatar(p.avatar)}</span><div><h2>${e(p.name)}</h2><span class="tm-pill ${cls}">${lab}</span> <span class="muted">${e(roleLabel(p.role))}${p.device ? ' · ' + devIco(p.device.kind) + ' ' + e(p.device.name) + (p.device.ip ? ' · IP ' + e(p.device.ip) : '') : ''}${p.loc ? ' · location ' + e(ago(p.loc.at)) + ' ago' : ''}</span></div><button class="btn sm" data-tm="close">Close</button></div>
+    <div class="tm-dh"><span class="tm-av">${H.avatar(p.avatar)}</span><div><h2>${e(p.name)}${p.sample ? ' <em class="tm-sample">Sample person</em>' : ''}</h2><span class="tm-pill ${cls}">${lab}</span> <span class="muted">${e(roleLabel(p.role))}${p.device ? ' · ' + devIco(p.device.kind) + ' ' + e(p.device.name) + (p.device.ip ? ' · IP ' + e(p.device.ip) : '') : ''}${p.loc ? ' · location ' + e(ago(p.loc.at)) + ' ago' : ''}</span></div><button class="btn sm" data-tm="close">Close</button></div>
     <div class="tm-actions"><button class="btn sm" data-tm="cmd" data-v="nudge">Send “Are you still there?”</button>${canShot ? `<button class="btn sm" data-tm="cmd" data-v="snapshot">Instant snapshot</button>` : ''}<button class="btn sm" data-tm="cmd" data-v="end-idle" ${p.state === 'idle' ? '' : 'disabled'}>End idle session</button><button class="btn sm tm-danger" data-tm="cmd" data-v="clockout" ${p.state === 'offline' ? 'disabled' : ''}>Clock out</button>
       <span class="tm-date"><button class="btn sm ghost" data-tm="date" data-v="-1">‹</button><input class="input" type="date" value="${e(T.date || T.data.today)}" max="${e(T.data.today)}" data-tmi="date"><button class="btn sm ghost" data-tm="date" data-v="1" ${isToday ? 'disabled' : ''}>›</button></span></div>
     ${body}</aside>`;
@@ -169,7 +169,10 @@ document.addEventListener('click', async (ev) => {
     const p = T.data.people.find((x) => x.id === T.sel) || {}, ask = { clockout: `Clock ${p.name} out now? Their shift ends immediately.`, 'end-idle': `End ${p.name}'s idle session?` }[v];
     if (ask && !window.confirm(ask)) return;
     const msg = { nudge: 'Sent. They will see “Are you still there?” on their device.', snapshot: 'Asked their laptop for a screenshot. It appears here within a minute.', clockout: 'Clocked out.', 'end-idle': 'Idle session ended.' }[v];
-    if (await act({ action: v, user: T.sel }, msg)) { await load(true); if (T.sel) loadDay(true); }
+    if (await act({ action: v, user: T.sel }, p.sample ? msg.replace(/ (They|It) .*$/, '') + ' This sample person answers in about 5 seconds.' : msg)) {
+      await load(true);
+      if (p.sample) setTimeout(() => load(true), 6500);
+    }
     return;
   }
   if (a === 'alerts-seen') { await act({ action: 'alerts-seen' }); return load(true); }

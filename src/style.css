@@ -2831,3 +2831,4 @@ body{margin:0}
 @keyframes tmPulse{50%{transform:scale(1.04)}}
 @media (max-width:1100px){.tm-main{grid-template-columns:1fr}.tm-alerts{position:static;max-height:none}.tm-counts{grid-template-columns:repeat(2,1fr)}.tm-count.tm-sum{grid-column:1/-1}}
 @media (max-width:760px){.tm-f2{grid-template-columns:1fr}.tm-date{margin-left:0}}
+.tm-sample{font-style:normal;font-size:.62rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;background:var(--accent-soft);color:var(--accent);padding:2px 7px;border-radius:999px;vertical-align:middle;font-family:var(--f-body,inherit)}
