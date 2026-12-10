@@ -18,7 +18,7 @@ const S = {
 };
 let RAW = null, MEMO = { key: '', val: null };
 const DAY = 86400000;
-const SRC = [['b2b', 'Distributors and pharmacies'], ['shop', 'Shopify orders (made by OdooBot)'], ['market', 'Noon, Amazon and online end users']];
+const SRC = [['b2b', 'Distributors and pharmacies'], ['shop', 'Shopify orders (made automatically)'], ['market', 'Noon, Amazon and online end users']];
 const SRC_SHORT = { b2b: 'Distributors', shop: 'Shopify', market: 'Noon & Amazon' };
 
 /* ---------- formatting ---------- */
@@ -59,8 +59,9 @@ function sources() {
   if (RAW._src) return RAW._src;
   const P = RAW.partners, T = RAW.teams, C = RAW.creators || [];
   const invSrc = RAW.inv.map((r) => {
-    if (r[9] === 1) return 'shop';
     const ch = chanOf(P[r[0]], T[r[7]]);
+    if (ch === CH_MARKET) return 'market';
+    if (r[9] === 1) return 'shop';
     return ch === CH_MARKET ? 'market' : ch === CH_SHOP ? 'shop' : 'b2b';
   });
   const votes = P.map(() => ({ b2b: 0, shop: 0, market: 0 }));
@@ -68,8 +69,8 @@ function sources() {
   const partSrc = P.map((p, i) => { const v = votes[i]; if (v.b2b + v.shop + v.market === 0) return chanOf(p, '') === CH_MARKET ? 'market' : 'b2b'; return v.shop >= v.b2b && v.shop >= v.market ? 'shop' : v.market > v.b2b ? 'market' : 'b2b'; });
   const repOfP = P.map(() => []); RAW.inv.forEach((r) => repOfP[r[0]].push(RAW.reps[r[6]]));
   const partRep = repOfP.map(mostOf);
-  const botBy = mostOf(RAW.inv.filter((r) => r[9] === 1).map((r) => C[r[8]]));
-  RAW._src = { invSrc, partSrc, partRep, botBy, nBot: RAW.inv.filter((r) => r[9] === 1).length };
+  const botBy = mostOf(RAW.inv.filter((r, i) => invSrc[i] === 'shop').map((r) => C[r[8]]));
+  RAW._src = { invSrc, partSrc, partRep, botBy, nShop: invSrc.filter((x) => x === 'shop').length };
   return RAW._src;
 }
 function compute() {
@@ -161,7 +162,7 @@ function filters(A) {
   const all = RAW.months, opt = (k, sel) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${e(mLabel(k, true))}</option>`, SR = sources();
   const reps = [...new Set(RAW.reps.filter(Boolean))].sort();
   const banks = [...new Set([...RAW.pay.filter((r) => r[5] !== 1).map((r) => r[4]), ...RAW.out.map((r) => Lb(r[6])), ...(RAW.cin || []).map((r) => Lb(r[6]))].filter(Boolean))].sort();
-  const offHint = (k) => (!S.src[k] && A.bySrc[k] > 0.5 ? ` <span class="muted">(EGP ${M(A.bySrc[k])} received${k === 'shop' ? `, ${int(SR.nBot)} invoices` : ''})</span>` : '');
+  const offHint = (k) => (!S.src[k] && A.bySrc[k] > 0.5 ? ` <span class="muted">(EGP ${M(A.bySrc[k])} received${k === 'shop' ? `, ${int(SR.nShop)} invoices` : ''})</span>` : '');
   return `<section class="panel rv-filters cf-filters">
     <div class="rv-frow"><span class="rv-fl">Time frame</span>${seg('preset', S.preset, [['all', 'Last 12 months'], ['6', 'Last 6'], ['3', 'Last 3'], ['ytd', 'This year'], ['lm', 'Last month'], ['m', 'This month'], ['custom', 'Choose months']])}
       ${S.preset === 'custom' ? `<label class="rv-sel">From <select class="input" data-cfi="from">${all.map((m) => opt(m, A.from)).join('')}</select></label><label class="rv-sel">to <select class="input" data-cfi="to">${all.filter((m) => m >= A.from).map((m) => opt(m, A.to)).join('')}</select></label>` : ''}</div>
@@ -170,7 +171,7 @@ function filters(A) {
       <label class="rv-sel">Salesperson <select class="input" data-cfi="rep"><option value="">Everyone</option>${reps.map((r) => `<option ${S.rep === r ? 'selected' : ''}>${e(r)}</option>`).join('')}</select></label>
       <label class="rv-sel">Bank or cash box <select class="input" data-cfi="bank"><option value="">All of them</option>${banks.map((b) => `<option ${S.bank === b ? 'selected' : ''}>${e(b)}</option>`).join('')}</select></label>
       ${S.rep || S.bank || !S.src.b2b || S.src.shop || !S.src.market || S.preset !== 'all' ? '<button class="btn sm ghost" data-cf="reset">Clear filters</button>' : ''}</div>
-    ${SR.nBot ? `<p class="rv-note cf-fnote">Shopify orders: ${int(SR.nBot)} invoices created automatically${SR.botBy ? ` by <b>${e(SR.botBy)}</b>` : ''} (or in the Shopify sales team), one per web order. Their customers are web shoppers, not distributors.</p>` : ''}
+    ${SR.nShop ? `<p class="rv-note cf-fnote">Shopify orders: ${int(SR.nShop)} invoices made automatically by the Shopify connector (Shopify sales team${SR.botBy ? `, created under <b>${e(SR.botBy)}</b>` : ''}), one per web order. Their customers are web shoppers, not distributors. Noon and Amazon orders (made by OdooBot) have their own switch.</p>` : ''}
   </section>`;
 }
 
