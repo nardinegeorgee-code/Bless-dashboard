@@ -89,9 +89,10 @@ export async function buildCash(cfg, today) {
   const val = (m, f) => { const v = m[f]; return Array.isArray(v) ? nm(v) : typeof v === 'string' ? v.trim() : ''; };
   const filled = Object.fromEntries(repFields.map((f) => [f, rm.filter((m) => val(m, f)).length])), order = [...repFields].sort((a2, b2) => filled[b2] - filled[a2]);
   const repOf = (m) => { for (const f of order) if (val(m, f)) return val(m, f); const u = nm(m.invoice_user_id); return /shared|desk|admin|odoobot/i.test(u) ? '' : u; };
-  // Made automatically (no person typed it): created by OdooBot / the system user, or in the Shopify sales team.
+  // Shopify orders: the Shopify connector puts them in the Shopify sales team (created under Administrator).
+  // Anything else made by OdooBot / the system user that is not a Noon or Amazon order counts too.
   const BOT = /odoo\s*bot|__system__|^system$|public user|shopify/i;
-  const moves = rm.map((m) => { const by = nm(m.create_uid) || nm(m.invoice_user_id) || ''; return { cust: who(m.partner_id), date: m.invoice_date || '', due: m.invoice_date_due || '', total: n0(m.amount_total_signed), left: n0(m.amount_residual_signed), name: m.name, rep: repOf(m), team: nm(m.team_id), by, bot: BOT.test(by) || BOT.test(nm(m.invoice_user_id)) || /shopify/i.test(nm(m.team_id)) }; });
+  const moves = rm.map((m) => { const by = nm(m.create_uid) || nm(m.invoice_user_id) || ''; return { cust: who(m.partner_id), date: m.invoice_date || '', due: m.invoice_date_due || '', total: n0(m.amount_total_signed), left: n0(m.amount_residual_signed), name: m.name, rep: repOf(m), team: nm(m.team_id), by, bot: /shopify/i.test(nm(m.team_id)) || ((BOT.test(by) || BOT.test(nm(m.invoice_user_id))) && !/noon|amazon|jumia|نون|امازون|أمازون/i.test(who(m.partner_id) + ' ' + nm(m.team_id))) }; });
   const pays = [], outs = [], ins = [], otherAcc = new Map();
   for (const l of rr) {
     const v = n0(l.credit) - n0(l.debit); if (!v) continue;
@@ -125,7 +126,11 @@ export async function buildCash(cfg, today) {
   try {
     const accs = (await sr(cfg, 'account.account', [], ['code', 'name', 'account_type'], { app: 'Accounting', limit: 5000 })).filter(isMoneySide);
     if (accs.length) {
-      const g = await call(cfg, 'account.move.line', 'read_group', [[['account_id', 'in', accs.map((a) => a.id)], ['parent_state', '=', 'posted'], ['date', '<=', T]], ['balance:sum'], ['account_id']], { lazy: false });
+      const dom = [['account_id', 'in', accs.map((a) => a.id)], ['parent_state', '=', 'posted'], ['date', '<=', T]];
+      // Odoo 19 has formatted_read_group; older versions read_group
+      let g;
+      try { g = (await call(cfg, 'account.move.line', 'formatted_read_group', [dom], { groupby: ['account_id'], aggregates: ['balance:sum'] })).map((x) => ({ account_id: x.account_id, balance: x['balance:sum'] ?? x.balance })); }
+      catch (err) { g = await call(cfg, 'account.move.line', 'read_group', [dom, ['balance:sum'], ['account_id']]); }
       const byId = new Map(accs.map((a) => [a.id, a]));
       balances = g.map((x) => { const a = byId.get(nid(x.account_id)) || {}, n = String(a.name || nm(x.account_id)); return { name: ((a.code ? a.code + ' ' : '') + n).trim(), v: n0(x.balance), type: a.account_type === 'asset_cash' || /^1010/.test(String(a.code || '')) || /cash|bank|nbe|aaib|qnb|cib|خزين|خزن|بنك/i.test(n) ? (/cash box|cash\b|خزين|خزن|عهد/i.test(n) ? 'cash' : 'bank') : /cheque|notes receivable|اوراق قبض|أوراق قبض|شيك/i.test(n) ? 'cheques' : 'transit' }; }).filter((b) => Math.abs(b.v) >= 0.5).sort((a, b) => b.v - a.v);
     }
