@@ -146,11 +146,19 @@ export function summarise(rows, start) {
     for (const k of ['keys', 'clicks', 'moves', 'touches']) { b.ev[k] += Number(r[k]) || 0; ev[k] += Number(r[k]) || 0; }
     b.ev.secs += act; ev.secs += act;
     if (act > 0) {
-      const a = apps.get(r.app || 'Unknown') || { name: r.app || 'Unknown', secs: 0, category: r.category, titles: new Map() }; a.secs += act; if (r.title) a.titles.set(r.title, (a.titles.get(r.title) || 0) + act); apps.set(a.name, a);
-      if (r.domain) { const s = sites.get(r.domain) || { name: r.domain, secs: 0, category: r.category, blocked: false }; s.secs += act; s.blocked = s.blocked || r.blocked; sites.set(r.domain, s); }
+      const a = apps.get(r.app || 'Unknown') || { name: r.app || 'Unknown', secs: 0, cs: {}, titles: new Map() }; a.secs += act; a.cs[r.category] = (a.cs[r.category] || 0) + act; if (r.title) a.titles.set(r.title, (a.titles.get(r.title) || 0) + act); apps.set(a.name, a);
+      if (r.domain) { const s = sites.get(r.domain) || { name: r.domain, secs: 0, cs: {}, blocked: false }; s.secs += act; s.cs[r.category] = (s.cs[r.category] || 0) + act; s.blocked = s.blocked || r.blocked; sites.set(r.domain, s); }
     }
   }
-  const list = (m) => [...m.values()].sort((a, b) => b.secs - a.secs).slice(0, 25).map((x) => ({ name: x.name, secs: x.secs, category: x.category, blocked: !!x.blocked, top: x.titles ? [...x.titles.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map((t) => t[0]) : undefined }));
+  // An app or site is labelled by where its time went: one category if it has at least 75% of the time,
+  // otherwise "mixed" (a browser used for both Ads Manager and YouTube), with the split.
+  const labelOf = (cs, secs) => {
+    const parts = Object.entries(cs).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+    if (!parts.length) return { category: 'neutral', split: null };
+    if (parts[0][1] >= 0.75 * secs) return { category: parts[0][0], split: null };
+    return { category: 'mixed', split: Object.fromEntries(parts.map(([k, v]) => [k, Math.round((v / secs) * 100)])) };
+  };
+  const list = (m) => [...m.values()].sort((a, b) => b.secs - a.secs).slice(0, 25).map((x) => ({ name: x.name, secs: x.secs, ...labelOf(x.cs, x.secs), blocked: !!x.blocked, top: x.titles ? [...x.titles.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map((t) => t[0]) : undefined }));
   return {
     tot, intensity: intensity(ev), productivity: tot.active ? Math.round((tot.productive / tot.active) * 100) : null,
     blocks: blocks.map((b) => (b.act + b.idle + b.brk === 0 ? null : { s: b.brk >= b.act + b.idle ? 'break' : b.idle > b.act ? 'idle' : 'active', c: b.p >= b.n && b.p >= b.u ? 'productive' : b.u > b.n ? 'unproductive' : 'neutral', i: intensity(b.ev) })),
