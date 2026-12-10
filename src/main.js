@@ -224,7 +224,7 @@ function showSetup(){
     'Create account and sign in');
   authWire();setTimeout(()=>$('#su-u')?.focus(),0);
 }
-function showLogin(){
+function showLogin(){try{const k=document.getElementById('kat');if(k)k.innerHTML='';S.kat.key=''}catch(e){}
   S.screen='login';
   $('#app').innerHTML=authShell('login','Welcome back','Sign in with the username and password your Super Admin gave you.',
     authField('li-u','Username','text','username')+authField('li-p','Password','password','current-password'),
@@ -286,6 +286,7 @@ function showApp(){
 }
 function renderNav(){
   document.body.classList.toggle('on-hub',S.route==='hub');
+  try{if(!document.querySelector('#kat .kat-fab'))katRender()}catch(e){}
   try{appChrome()}catch(e){}
   $('#nav').innerHTML=navItems().map(([k,l,c])=>`<button data-act="go" data-route="${k}" title="${esc(l)}" ${navOn(k)?'aria-current="page"':''}>${navIco(k==='home'&&!isAdmin()?'ins':k)}<span class="nl">${l}</span>${c?`<span class="count">${c}</span>`:''}</button>`).join('');
 }
@@ -4607,3 +4608,51 @@ function prCsv(){const sec=prSec();if(!sec)return;const view=S.pr2.view,sl=prSla
   const head=['Line','Product','Code','Barcode','Price (with VAT)','Bonus item',...sl.flatMap(s=>{const h=(s.to==null?prK(s.from)+'+':s.from?prK(s.from)+'-'+prK(s.to-1):'Under '+prK(s.to))+' ('+Math.round(s.rate*1000)/10+'% off)';return [h+' price',...(s.bonus?[h+' bonus per piece ('+s.bonus+'%)']:[])]})];
   const lines=prRows(sec).map(i=>[i.line,i.name,i.code,'\t'+i.barcode,prM(i.price).replace(/,/g,''),i.bonus?'Yes':i.offer?'Offer':'',...sl.flatMap(s=>{if(i.bonus||i.offer)return s.bonus?['','']:[''];const p=i.price*(1-s.rate);return [prM(p).replace(/,/g,''),...(s.bonus?[prM(p/1.14*s.bonus/100).replace(/,/g,'')]:[])]})]);
   const csv='﻿'+[head,...lines].map(r=>r.map(q).join(',')).join('\r\n'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=`BLESS price list ${view==='ph'?'pharmacies':'distributors'} ${sec.month}.csv`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+
+/* ---------- Katamanas, the assistant ---------- */
+S.kat={open:false,msgs:[],busy:false,info:null,key:''};
+const katKey=()=>'kat-'+(S.me&&S.me.id);
+function katLoad(){if(S.kat.key===katKey())return;S.kat.key=katKey();try{S.kat.msgs=JSON.parse(localStorage.getItem(S.kat.key)||'[]').slice(-40)}catch(e){S.kat.msgs=[]}}
+function katSave(){try{localStorage.setItem(S.kat.key,JSON.stringify(S.kat.msgs.slice(-40)))}catch(e){}}
+function katInline(s){return s.replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*/g,'$1<i>$2</i>')}
+function katMd(src){
+  const L=esc(String(src||'')).split('\n'),out=[];let i=0;
+  while(i<L.length){const l=L[i];
+    if(/^\s*\|.*\|\s*$/.test(l)&&i+1<L.length&&/^\s*\|[\s:|-]+\|\s*$/.test(L[i+1])){const cells=r=>r.trim().replace(/^\||\|$/g,'').split('|').map(c=>katInline(c.trim()));const h=cells(l);i+=2;const rows=[];while(i<L.length&&/^\s*\|.*\|\s*$/.test(L[i])){rows.push(cells(L[i]));i++}
+      out.push(`<div class="kat-tw"><table><thead><tr>${h.map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);continue}
+    if(/^\s*[-*•]\s+/.test(l)){const it=[];while(i<L.length&&/^\s*[-*•]\s+/.test(L[i])){it.push(katInline(L[i].replace(/^\s*[-*•]\s+/,'')));i++}out.push(`<ul>${it.map(x=>`<li>${x}</li>`).join('')}</ul>`);continue}
+    if(/^\s*\d+[.)]\s+/.test(l)){const it=[];while(i<L.length&&/^\s*\d+[.)]\s+/.test(L[i])){it.push(katInline(L[i].replace(/^\s*\d+[.)]\s+/,'')));i++}out.push(`<ol>${it.map(x=>`<li>${x}</li>`).join('')}</ol>`);continue}
+    const h=l.match(/^#{1,4}\s+(.*)/);if(h){out.push(`<h4>${katInline(h[1])}</h4>`);i++;continue}
+    if(!l.trim()){i++;continue}
+    const para=[];while(i<L.length&&L[i].trim()&&!/^\s*([-*•]|\d+[.)]|\||#)/.test(L[i])){para.push(katInline(L[i]));i++}if(para.length)out.push(`<p>${para.join('<br>')}</p>`);else{out.push(`<p>${katInline(l)}</p>`);i++}
+  }
+  return out.join('');
+}
+const KAT_SUGGEST=['How are sales this month so far?','Who is behind on their target?','Which distributors are close to the next slab?','What is the pharmacy price of Shea leave-in cream 180 ml?','كام مبيعات النهارده ومين اللي باع؟'];
+const katRtl=s=>/[؀-ۿ]/.test(String(s||'').slice(0,80));
+function katHTML(){
+  const k=S.kat,m=k.msgs;
+  return `<button class="kat-fab${k.open?' on':''}" data-act="kat-toggle" aria-label="Ask Katamanas" title="Ask Katamanas"><span class="kat-mark"></span><span class="kat-fl">Ask Katamanas</span></button>
+  ${k.open?`<section class="kat-panel" role="dialog" aria-label="Katamanas">
+   <header><span class="kat-av"><span class="kat-mark"></span></span><div><b>Katamanas</b><small>${k.busy?'Looking it up…':'Your BLESS assistant · reads the Hub for you'}</small></div><span style="flex:1"></span>${m.length?'<button class="kat-ic" data-act="kat-clear" title="New chat">↺</button>':''}<button class="kat-ic" data-act="kat-toggle" title="Close">✕</button></header>
+   <div class="kat-body" id="kat-body">${m.length?m.map(x=>`<div class="kat-msg ${x.role}"${katRtl(x.content)?' dir="rtl"':''}>${x.role==='assistant'?katMd(x.content):esc(x.content).replace(/\n/g,'<br>')}${x.looked&&x.looked.length?`<small class="kat-src">Looked at: ${x.looked.map(esc).join(' · ')}</small>`:''}</div>`).join(''):`<div class="kat-hi"><span class="kat-av big"><span class="kat-mark"></span></span><h3>Hi ${esc(S.me.username.split(' ')[0])}, I'm Katamanas.</h3><p>Ask me anything about sales, salespeople, distributors, prices, stock, cash, Shopify or Meta Ads. I read the Hub's pages for you, in English or Arabic.</p><div class="kat-sg">${KAT_SUGGEST.map(q=>`<button data-act="kat-ask" data-q="${esc(q)}"${katRtl(q)?' dir="rtl"':''}>${esc(q)}</button>`).join('')}</div></div>`}
+    ${k.busy?'<div class="kat-msg assistant kat-typing"><i></i><i></i><i></i></div>':''}</div>
+   <form class="kat-in" data-katform="1"><textarea id="kat-q" rows="1" placeholder="Ask Katamanas…" ${k.busy?'disabled':''}></textarea><button class="kat-send" type="submit" ${k.busy?'disabled':''} aria-label="Send">➤</button></form>
+  </section>`:''}`;
+}
+function katRender(keep){let el=document.getElementById('kat');if(!el){el=document.createElement('div');el.id='kat';document.body.appendChild(el)}
+  if(S.screen!=='app'||!S.me){el.innerHTML='';return}
+  katLoad();const q=document.getElementById('kat-q'),draft=q?q.value:'';el.innerHTML=katHTML();
+  const b=document.getElementById('kat-body');if(b)b.scrollTop=b.scrollHeight;const nq=document.getElementById('kat-q');if(nq){nq.value=keep?draft:'';if(S.kat.open&&!S.kat.busy)nq.focus()}}
+async function katAsk(text){const k=S.kat;text=String(text||'').trim();if(!text||k.busy)return;
+  k.msgs.push({role:'user',content:text});k.busy=true;katSave();katRender();
+  try{const r=await api('POST','/api/odoo?bot=1',{messages:k.msgs.map(m=>({role:m.role,content:m.content}))},120000);k.msgs.push({role:'assistant',content:r.reply||'…',looked:r.looked||[]})}
+  catch(e){k.msgs.push({role:'assistant',content:'Sorry, something went wrong: '+(e.message||'try again.')})}
+  k.busy=false;katSave();katRender()}
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act^="kat-"]');if(!b)return;const a=b.dataset.act;
+  if(a==='kat-toggle'){S.kat.open=!S.kat.open;katRender()}
+  else if(a==='kat-clear'){S.kat.msgs=[];katSave();katRender()}
+  else if(a==='kat-ask')katAsk(b.dataset.q)});
+document.addEventListener('submit',e=>{if(!e.target.dataset||!e.target.dataset.katform)return;e.preventDefault();const q=document.getElementById('kat-q');if(q)katAsk(q.value)});
+document.addEventListener('keydown',e=>{if(e.target&&e.target.id==='kat-q'){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();katAsk(e.target.value)}else if(e.key==='Escape'){S.kat.open=false;katRender()}}});
+document.addEventListener('input',e=>{if(e.target&&e.target.id==='kat-q'){const t=e.target;t.style.height='auto';t.style.height=Math.min(140,t.scrollHeight)+'px';t.dir=katRtl(t.value)?'rtl':'auto'}});

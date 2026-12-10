@@ -6,6 +6,7 @@ import { liveSections } from './_live.js';
 import { planSections, savePlan } from './_plan.js';
 import { portfolioSection } from './_portfolio.js';
 import { policySections, savePolicy, buildPrices } from './_policy.js';
+import { botApi } from './_bot.js';
 import { blessSections, BLESS_TABS } from './_blessfield.js';
 import { odooConfig, odooVersion, call, sr, nm, nid, fieldsOf, needModel } from './_odoo.js';
 import { parsePeriod, monthPeriod, dayList } from './_period.js';
@@ -965,6 +966,7 @@ async function pool(tasks, size = 3) {
 
 export default route(async (req, res) => {
   allow(req, ['GET', 'POST']);
+  if (req.query.bot) return botApi(req, res); // Katamanas, the assistant: reads the Hub's pages as the person asking
   if (req.query.catalog) return catalog(req, res); // the product catalogue is open to the whole team
   if (req.method === 'POST') {
     const me = await requireAdmin(req);
