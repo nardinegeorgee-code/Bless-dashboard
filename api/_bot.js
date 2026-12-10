@@ -8,6 +8,9 @@ import { odooConfig, sr } from './_odoo.js';
 
 const TZ = process.env.DASHBOARD_TZ || 'Africa/Cairo';
 const MODEL = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-flash-latest';
+/* Which brain: Claude when ANTHROPIC_API_KEY is set, else Google Gemini (free tier: key from aistudio.google.com, GEMINI_API_KEY). */
+const provider = () => (process.env.ANTHROPIC_API_KEY ? 'claude' : process.env.GEMINI_API_KEY ? 'gemini' : '');
 const DAILY_CAP = Math.max(10, parseInt(process.env.KATAMANAS_DAILY_LIMIT || '150', 10) || 150);
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
@@ -57,7 +60,7 @@ const tools = (canOdoo) => [
       type: 'object',
       properties: {
         model: { type: 'string' },
-        domain: { type: 'array', description: 'Odoo domain, e.g. [["state","in",["sale","done"]],["date_order",">=","2026-12-01 00:00:00"]]', items: {} },
+        domain: { type: 'string', description: 'Odoo domain as JSON text, e.g. [["state","in",["sale","done"]],["partner_id.name","ilike","amawy"]]' },
         fields: { type: 'array', items: { type: 'string' } },
         limit: { type: 'integer', description: 'At most 200 (default 50)' },
         order: { type: 'string', description: 'e.g. "date_order desc"' },
@@ -119,7 +122,8 @@ async function odooSearch(inp) {
   const cfg = odooConfig(); if (cfg.missing.length) return 'Odoo is not connected.';
   const limit = Math.max(1, Math.min(200, parseInt(inp.limit, 10) || 50));
   try {
-    const rows = await sr(cfg, model, Array.isArray(inp.domain) ? inp.domain : [], fields, { limit, order: inp.order ? String(inp.order).slice(0, 60) : undefined });
+    let domain = inp.domain; if (typeof domain === 'string') { try { domain = JSON.parse(domain || '[]'); } catch (e) { return 'The domain is not valid JSON.'; } }
+    const rows = await sr(cfg, model, Array.isArray(domain) ? domain : [], fields, { limit, order: inp.order ? String(inp.order).slice(0, 60) : undefined });
     return cap(JSON.stringify({ model, count: rows.length, limit, rows }), 40000);
   } catch (e) { return 'Odoo refused: ' + String(e.message || e).slice(0, 300); }
 }
@@ -152,12 +156,50 @@ async function claude(body) {
   return j;
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function gemini(body) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY }, body: JSON.stringify(body),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 429 && attempt < 2) { await sleep(attempt ? 20000 : 8000); continue; } // the free tier allows only a few requests a minute
+    if (!r.ok) throw new HttpError(502, r.status === 429 ? 'Katamanas is busy (the free Google plan allows only a few questions a minute). Try again in a minute.' : 'Katamanas could not think right now: ' + ((j.error && j.error.message) || r.status));
+    return j;
+  }
+}
+/* Gemini's function declarations use the same JSON-schema shapes as the Claude tools above. */
+const geminiTools = (canOdoo) => [{ functionDeclarations: tools(canOdoo).map((t) => ({ name: t.name, description: t.description, parameters: t.input_schema })) }];
+
+async function runGemini(req, me, canOdoo, hist, used) {
+  const contents = hist.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
+  const t0 = Date.now(); let inTok = 0, outTok = 0;
+  for (let step = 0; step < 6; step++) {
+    const last = Date.now() - t0 > 38000 || step === 5;
+    const out = await gemini({ systemInstruction: { parts: [{ text: system(me, canOdoo) }] }, contents, ...(last ? {} : { tools: geminiTools(canOdoo) }), generationConfig: { maxOutputTokens: 2500, temperature: 0.3 } });
+    inTok += out.usageMetadata?.promptTokenCount || 0; outTok += out.usageMetadata?.candidatesTokenCount || 0;
+    const content = out.candidates?.[0]?.content || { role: 'model', parts: [] };
+    const calls = (content.parts || []).filter((p) => p.functionCall);
+    if (!calls.length) return { reply: (content.parts || []).filter((p) => p.text && !p.thought).map((p) => p.text).join('\n').trim(), inTok, outTok };
+    contents.push(content); // kept as sent, with any thought signatures
+    const parts = await Promise.all(calls.map(async (p) => {
+      const c = p.functionCall, input = c.args || {};
+      used.push(c.name === 'read_page' ? [input.source, input.tab].filter(Boolean).join(' · ') : 'Odoo ' + input.model);
+      let text;
+      try { text = c.name === 'read_page' ? await readPage(req, input) : c.name === 'odoo_search' && canOdoo ? await odooSearch(input) : 'Unknown tool.'; } catch (e) { text = 'Failed: ' + String(e.message || e).slice(0, 200); }
+      return { functionResponse: { name: c.name, response: { result: text } } };
+    }));
+    contents.push({ role: 'user', parts });
+  }
+  return { reply: '', inTok, outTok };
+}
+
 export async function botApi(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const me = await getUser(req);
   if (!me) throw new HttpError(401, 'Please sign in.');
-  if (req.method === 'GET') return res.json({ ready: !!process.env.ANTHROPIC_API_KEY, model: MODEL, odoo: me.role === 'super_admin' || me.role === 'ceo' });
-  if (!process.env.ANTHROPIC_API_KEY) return res.json({ reply: 'I am not switched on yet. The Super Admin needs to add **ANTHROPIC_API_KEY** in Vercel (Project → Settings → Environment Variables) and redeploy. After that, ask me anything!', setup: true });
+  if (req.method === 'GET') return res.json({ ready: !!provider(), provider: provider(), model: provider() === 'gemini' ? GEMINI_MODEL : MODEL, odoo: me.role === 'super_admin' || me.role === 'ceo' });
+  if (!provider()) return res.json({ reply: 'I am not switched on yet. The Super Admin needs to add a free **GEMINI_API_KEY** (from aistudio.google.com) in Vercel (Project → Settings → Environment Variables) and redeploy. After that, ask me anything!', setup: true });
   await ensure();
   const since = Date.now() - 86400000;
   try { const [{ n }] = await db()`SELECT COUNT(*)::int AS n FROM bot_log WHERE user_id = ${String(me.id)} AND at > ${since}`; if (n >= DAILY_CAP) return res.json({ reply: `You have asked me ${n} questions in the last 24 hours, which is the daily limit. Please try again later.` }); } catch (e) { /* no log yet */ }
@@ -170,7 +212,8 @@ export async function botApi(req, res) {
   const messages = hist.map((m) => ({ role: m.role, content: m.content }));
   const t0 = Date.now(), used = [];
   let inTok = 0, outTok = 0, reply = '';
-  for (let step = 0; step < 8; step++) {
+  if (provider() === 'gemini') ({ reply, inTok, outTok } = await runGemini(req, me, canOdoo, hist, used));
+  else for (let step = 0; step < 8; step++) {
     const last = Date.now() - t0 > 42000 || step === 7;
     const out = await claude({ model: MODEL, max_tokens: 2000, system: system(me, canOdoo), tools: last ? undefined : tools(canOdoo), messages });
     inTok += out.usage?.input_tokens || 0; outTok += out.usage?.output_tokens || 0;
