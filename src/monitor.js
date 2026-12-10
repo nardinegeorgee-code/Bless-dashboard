@@ -26,6 +26,13 @@ async function load(silent) {
 async function loadDay(silent) {
   if (!T.sel) return; T.dayBusy = !silent; if (!silent) draw();
   try { T.day = await H.api('GET', `/api/data?tm=day&user=${encodeURIComponent(T.sel)}${T.date ? '&date=' + T.date : ''}`); } catch (err) { T.day = { error: err.message }; }
+  // instant snapshots first, then the newest automatic ones
+  if (T.day && Array.isArray(T.day.screens)) T.day.screens.sort((a, b) => (b.reason === 'instant') - (a.reason === 'instant') || b.at - a.at);
+  // a snapshot we asked for has arrived: open it
+  if (T.waitShot && T.waitShot.user === T.sel && T.day && Array.isArray(T.day.screens)) {
+    const i = T.day.screens.findIndex((x) => x.reason === 'instant' && x.at >= T.waitShot.since - 60000);
+    if (i >= 0) { T.waitShot = null; T.shot = { i }; H.toast('Instant snapshot ready.'); }
+  }
   T.dayBusy = false; draw();
 }
 async function loadRules() { try { T.rules = await H.api('GET', '/api/data?tm=rules'); } catch (err) { T.rules = { error: err.message }; } draw(); }
@@ -95,7 +102,7 @@ function drawer() {
       <div class="tm-tlx">${[7, 9, 11, 13, 15, 17, 19, 21].map((h) => `<span style="left:${((h * 6 - from) / (to - from)) * 100}%">${String(h).padStart(2, '0')}:00</span>`).join('')}</div>
       <div class="rv-legend"><span><i class="rv-sw tm-b-productive"></i>Productive</span><span><i class="rv-sw tm-b-neutral"></i>Neutral</span><span><i class="rv-sw tm-b-unproductive"></i>Unproductive</span><span><i class="rv-sw tm-b-idle"></i>Idle</span><span><i class="rv-sw tm-b-break"></i>Break</span><span>Bar height = activity intensity</span></div>`;
     const list = (arr, kind) => arr.length ? `<div class="tm-list">${arr.map((x) => `<div class="tm-li"><span class="tm-cat tm-c-${x.blocked ? 'blocked' : x.category}">${x.blocked ? 'Blocked' : CAT[x.category]}</span><b>${e(x.name)}</b><span class="tm-li-t">${hm(x.secs)}</span>${x.top && x.top.length ? `<small>${x.top.map(e).join(' · ')}</small>` : ''}</div>`).join('')}</div>` : `<p class="muted">No ${kind} recorded.</p>`;
-    const shots = d.screens === null ? '<p class="muted">You are not allowed to see screenshots.</p>' : d.screens.length ? `<div class="tm-shots">${d.screens.map((s, i) => `<button class="tm-shot" data-tm="shot" data-v="${i}"><img loading="lazy" alt="Screenshot at ${e(clock(s.at))}" src="/api/data?tm=img&id=${e(s.id)}"><span>${e(clock(s.at))}${s.reason === 'instant' ? ' · instant' : ''}${s.blurred ? ' · blurred' : ''}</span></button>`).join('')}</div>` : '<p class="muted">No screenshots this day.</p>';
+    const shots = d.screens === null ? '<p class="muted">You are not allowed to see screenshots.</p>' : d.screens.length ? `<div class="tm-shots">${d.screens.map((s, i) => `<button class="tm-shot${s.reason === 'instant' ? ' inst' : ''}" data-tm="shot" data-v="${i}"><img loading="lazy" alt="Screenshot at ${e(clock(s.at))}" src="/api/data?tm=img&id=${e(s.id)}"><span>${s.reason === 'instant' ? '<b>Instant</b> · ' : ''}${e(clock(s.at))}${s.blurred ? ' · blurred' : ''}</span></button>`).join('')}</div>` : '<p class="muted">No screenshots this day.</p>';
     body = `<div class="rv-tiles sm">${tile('Active', hm(t.active), `${d.productivity === null ? '–' : d.productivity + '% productive'}`)}${tile('Idle', hm(t.idle), 'no input for the idle threshold')}${tile('Break', hm(t.brk))}${tile('Intensity', d.intensity + '%', 'keyboard, mouse and touch, counts only')}</div>
       ${card('Day timeline', bar)}
       <div class="rv-two">${card('Apps', list(d.apps, 'apps'))}${card('Websites', list(d.sites, 'websites'))}</div>
@@ -113,7 +120,7 @@ function drawer() {
 }
 function shotModal() {
   const list = (T.day && T.day.screens) || [], i = T.shot.i, s = list[i]; if (!s) return '';
-  return `<div class="tm-modal" role="dialog" aria-label="Screenshot"><div class="tm-mh"><b>${e(clock(s.at))}</b><span class="muted">${e(s.app)} – ${e(s.title)}${s.blurred ? ' · blurred' : ''}</span><span class="tm-mn">${i + 1} of ${list.length}</span><button class="btn sm" data-tm="shot-nav" data-v="-1" ${i ? '' : 'disabled'}>‹ Earlier</button><button class="btn sm" data-tm="shot-nav" data-v="1" ${i + 1 < list.length ? '' : 'disabled'}>Later ›</button><button class="btn sm" data-tm="shot-close">Close</button></div><img alt="Screenshot" src="/api/data?tm=img&id=${e(s.id)}"></div>`;
+  return `<div class="tm-modal" role="dialog" aria-label="Screenshot"><div class="tm-mh"><b>${s.reason === 'instant' ? 'Instant snapshot · ' : ''}${e(clock(s.at))}</b><span class="muted">${e(s.app)} – ${e(s.title)}${s.blurred ? ' · blurred' : ''}</span><span class="tm-mn">${i + 1} of ${list.length}</span><button class="btn sm" data-tm="shot-nav" data-v="-1" ${i ? '' : 'disabled'}>‹ Newer</button><button class="btn sm" data-tm="shot-nav" data-v="1" ${i + 1 < list.length ? '' : 'disabled'}>Older ›</button><button class="btn sm" data-tm="shot-close">Close</button></div><img alt="Screenshot" src="/api/data?tm=img&id=${e(s.id)}"></div>`;
 }
 
 /* ---------- policies, rules and devices (Super Admin) ---------- */
@@ -168,7 +175,8 @@ document.addEventListener('click', async (ev) => {
   if (a === 'cmd') {
     const p = T.data.people.find((x) => x.id === T.sel) || {}, ask = { clockout: `Clock ${p.name} out now? Their shift ends immediately.`, 'end-idle': `End ${p.name}'s idle session?` }[v];
     if (ask && !window.confirm(ask)) return;
-    const msg = { nudge: 'Sent. They will see “Are you still there?” on their device.', snapshot: 'Asked their laptop for a screenshot. It appears here within a minute.', clockout: 'Clocked out.', 'end-idle': 'Idle session ended.' }[v];
+    const msg = { nudge: 'Sent. They will see “Are you still there?” on their device.', snapshot: 'Asked for a screenshot. It opens here by itself when it arrives (within a minute).', clockout: 'Clocked out.', 'end-idle': 'Idle session ended.' }[v];
+    if (v === 'snapshot') T.waitShot = { user: T.sel, since: Date.now() };
     if (await act({ action: v, user: T.sel }, p.sample ? msg.replace(/ (They|It) .*$/, '') + ' This sample person answers in about 5 seconds.' : msg)) {
       await load(true);
       if (p.sample) setTimeout(() => load(true), 6500);
