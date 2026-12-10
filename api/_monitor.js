@@ -233,14 +233,15 @@ async function board(q) {
     q`SELECT id, user_id, at, kind, detail, seen_at FROM tm_alerts WHERE at >= ${now - 2 * DAY} ORDER BY at DESC LIMIT 60`,
     q`SELECT DISTINCT ON (user_id) user_id, at, lat, lng FROM loc_pings WHERE at >= ${start} ORDER BY user_id, at DESC`.catch(() => []),
   ]);
+  if (devices.some((d) => d.demo && isDemoId(d.user_id))) { users.push(...DEMO_PEOPLE.map((p) => ({ ...p, sample: true }))); users.sort((a, b) => a.username.localeCompare(b.username)); }
   const byUser = (arr) => { const m = new Map(); for (const x of arr) { const a = m.get(x.user_id) || []; a.push(x); m.set(x.user_id, a); } return m; };
   const dU = byUser(devices), sU = byUser(sessions), aU = byUser(act), pU = new Map(pings.map((p) => [p.user_id, p]));
   const people = users.map((u) => {
     const ss = (sU.get(u.id) || []).sort((a, b) => Number(b.last_beat) - Number(a.last_beat)), open = ss.find((s) => !s.ended_at);
-    const live = open && now - Number(open.last_beat) < OFFLINE_AFTER ? open : null, dev = live ? (dU.get(u.id) || []).find((d) => d.id === live.device_id) : null;
+    const live = open && (open.demo || now - Number(open.last_beat) < OFFLINE_AFTER) ? open : null, dev = live ? (dU.get(u.id) || []).find((d) => d.id === live.device_id) : null;
     const rows = (aU.get(u.id) || []).sort((a, b) => Number(a.at) - Number(b.at)), sum = summarise(rows, start), lastRow = rows[rows.length - 1];
     const recent = rows.filter((r) => Number(r.at) >= now - 30 * MIN);
-    return { id: u.id, name: u.username, role: u.role, avatar: u.avatar || null,
+    return { id: u.id, name: u.username, role: u.role, avatar: u.avatar || null, sample: !!u.sample,
       state: live ? live.state : 'offline', since: live ? Number(live.state_since) : open ? Number(open.last_beat) : ss[0] ? Number(ss[0].ended_at || ss[0].last_beat) : null,
       device: dev ? { kind: dev.kind, name: dev.name, os: dev.os, ip: dev.last_ip } : null, devices: (dU.get(u.id) || []).length,
       now: live && lastRow ? { app: lastRow.app, title: lastRow.title, domain: lastRow.domain, category: lastRow.category, blocked: lastRow.blocked } : null,
@@ -254,7 +255,7 @@ async function board(q) {
 
 async function dayDetail(q, me, userId, day) {
   const d = /^\d{4}-\d{2}-\d{2}$/.test(String(day)) ? String(day) : dayOf(Date.now()), start = dayStart(d), end = start + DAY;
-  const [[u]] = await Promise.all([q`SELECT id, username, role, avatar FROM users WHERE id = ${userId}`]);
+  const [u] = isDemoId(userId) ? [demoPerson(userId)] : await q`SELECT id, username, role, avatar FROM users WHERE id = ${userId}`;
   if (!u) throw new HttpError(404, 'Person not found.');
   const [rows, sessions, shots, alerts, cmds, devices, pols] = await Promise.all([
     q`SELECT * FROM tm_activity WHERE user_id = ${u.id} AND at >= ${start} AND at < ${end} ORDER BY at`,
@@ -266,7 +267,7 @@ async function dayDetail(q, me, userId, day) {
     loadPolicies(q),
   ]);
   const sum = summarise(rows, start);
-  return { user: { id: u.id, name: u.username, role: u.role, avatar: u.avatar || null }, day: d, start, ...sum, policy: policyFor(pols, u),
+  return { user: { id: u.id, name: u.username, role: u.role, avatar: u.avatar || null, sample: isDemoId(u.id) }, day: d, start, ...sum, policy: policyFor(pols, u),
     sessions: sessions.map((s) => ({ id: s.id, start: Number(s.started_at), end: s.ended_at ? Number(s.ended_at) : null, by: s.ended_by, state: s.state, last: Number(s.last_beat) })),
     screens: shots === null ? null : shots.map((s) => ({ id: s.id, at: Number(s.at), blurred: s.blurred, reason: s.reason, app: s.app, title: s.title })),
     alerts: alerts.map((a) => ({ id: Number(a.id), at: Number(a.at), kind: a.kind, detail: a.detail })),
@@ -275,10 +276,26 @@ async function dayDetail(q, me, userId, day) {
 }
 
 /* ---------- sample data so the Command Center can be tried before any agent is installed ---------- */
+// Made-up people (not hub accounts): they only exist in the Team Monitor while sample data is on.
+const av = (g, skin, hair, hairC, outfit, outC, bg, head = 'none', beard = 'none') => ({ g, skin, hair, hairC, outfit, outC, bg, head, headC: outC, beard, mouth: 'smile', cheeks: g === 'f' ? 'blush' : 'none' });
+export const DEMO_PEOPLE = [
+  { id: 'tmdemo-1', username: 'Sara Adel', role: 'graphic_designer', avatar: av('f', '#E0A982', 'long', '#2C211C', 'vneck', '#D98A96', 'rose') },
+  { id: 'tmdemo-2', username: 'Youssef Hany', role: 'media_buyer', avatar: av('m', '#C68C64', 'side', '#1F1A1C', 'shirt', '#2E3B63', 'sky', 'none', 'stubble') },
+  { id: 'tmdemo-3', username: 'Nour Khaled', role: 'content_creator', avatar: av('f', '#EBB893', 'wavy', '#5A3A2A', 'hoodie', '#B79AD8', 'lilac') },
+  { id: 'tmdemo-4', username: 'Mina Samir', role: 'moderator', avatar: av('m', '#D69C72', 'short', '#2C211C', 'tee', '#2F7F7A', 'mint', 'none', 'short') },
+  { id: 'tmdemo-5', username: 'Habiba Tarek', role: 'salesperson', avatar: av('f', '#B97C53', 'long', '#1F1A1C', 'blazer', '#6E3F7E', 'peach', 'hijab') },
+  { id: 'tmdemo-6', username: 'Karim Fawzy', role: 'ecommerce', avatar: av('m', '#E0A982', 'quiff', '#3B2620', 'vneck', '#C2413B', 'gold') },
+  { id: 'tmdemo-7', username: 'Laila Mostafa', role: 'pr', avatar: av('f', '#F7CFAF', 'bob', '#8E4A2A', 'turtle', '#F2B8B0', 'rose') },
+  { id: 'tmdemo-8', username: 'Omar Nabil', role: 'warehouse', avatar: av('m', '#A06A45', 'buzz', '#1F1A1C', 'tee', '#6E7A4A', 'mint', 'none', 'full') },
+  { id: 'tmdemo-9', username: 'Mariam Fathy', role: 'finance', avatar: av('f', '#EBB893', 'bun', '#2C211C', 'shirt', '#F3E6D8', 'lilac', 'hijab') },
+  { id: 'tmdemo-10', username: 'Ahmed Sherif', role: 'salesperson', avatar: av('m', '#C68C64', 'curly', '#1F1A1C', 'shirt', '#D9A441', 'peach') },
+];
+const isDemoId = (id) => /^tmdemo-\d+$/.test(String(id || ''));
+const demoPerson = (id) => DEMO_PEOPLE.find((p) => p.id === id) || null;
 async function makeDemo(q) {
   await clearDemo(q);
   const now = Date.now(), today = dayOf(now), start = dayStart(today), rules = await loadRules(q);
-  const users = await q`SELECT id, username, role FROM users WHERE role <> 'super_admin' ORDER BY created_at LIMIT 12`;
+  const users = DEMO_PEOPLE;
   const plans = {
     graphic_designer: [['Figma', 'Bless – Ramadan stories', 'https://www.figma.com/file/x'], ['Adobe Photoshop', 'shea-450-banner.psd', ''], ['Google Chrome', 'Pinterest – satin bonnet ideas', 'https://www.pinterest.com/search']],
     media_buyer: [['Google Chrome', 'Ads Manager – Bless December', 'https://adsmanager.facebook.com/adsmanager'], ['Microsoft Excel', 'ROAS tracker.xlsx', ''], ['Google Chrome', 'YouTube', 'https://www.youtube.com/watch']],
@@ -286,14 +303,17 @@ async function makeDemo(q) {
     moderator: [['Google Chrome', 'Meta Business Suite – Inbox', 'https://business.facebook.com/latest/inbox'], ['WhatsApp', 'WhatsApp Business', ''], ['Google Chrome', 'Netflix', 'https://www.netflix.com/browse']],
     salesperson: [['Bless Hub', 'Live tracker', 'https://bless-dashboard-ochre.vercel.app/'], ['Odoo', 'Sales orders', 'https://bless.odoo.com/odoo/sales'], ['WhatsApp', 'WhatsApp', '']],
   };
+  plans.ecommerce = [['Google Chrome', 'Shopify – Orders', 'https://admin.shopify.com/store/bless/orders'], ['Microsoft Excel', 'Stock sync.xlsx', ''], ['Google Chrome', 'Facebook', 'https://www.facebook.com/']];
+  plans.pr = [['Google Chrome', 'Gmail – Influencer replies', 'https://mail.google.com/mail'], ['Canva', 'PR kit', 'https://www.canva.com/design'], ['Google Chrome', 'Instagram', 'https://www.instagram.com/']];
+  plans.finance = [['Odoo', 'Accounting – Journal entries', 'https://bless.odoo.com/odoo/accounting'], ['Microsoft Excel', 'Cash flow December.xlsx', ''], ['Google Chrome', 'Bank portal', 'https://www.cibeg.com/']];
+  plans.warehouse = [['Odoo', 'Inventory – Transfers', 'https://bless.odoo.com/odoo/inventory'], ['Bless Hub', 'Stock', 'https://bless-dashboard-ochre.vercel.app/'], ['Google Chrome', 'YouTube', 'https://www.youtube.com/watch']];
   const fallback = [['Google Chrome', 'Odoo – Inventory', 'https://bless.odoo.com/odoo/inventory'], ['Microsoft Excel', 'Report.xlsx', ''], ['Google Chrome', 'YouTube', 'https://www.youtube.com/watch']];
   let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
   const nowMin = Math.floor((now - start) / MIN), startMin = 9 * 60;
   for (const [ui, u] of users.entries()) {
     const kind = u.role === 'salesperson' || u.role === 'moderator' ? 'mobile' : 'desktop', did = rid('d'), plan = plans[u.role] || fallback;
     await q`INSERT INTO tm_devices (id, user_id, kind, name, os, created_at, last_seen, last_ip, demo) VALUES (${did}, ${u.id}, ${kind}, ${kind === 'mobile' ? 'Work phone' : 'Work laptop'}, ${kind === 'mobile' ? 'Android 14' : ui % 2 ? 'macOS 15' : 'Windows 11'}, ${now}, ${now}, ${'41.233.' + (10 + ui) + '.' + (20 + ui)}, TRUE)`;
-    if (nowMin < startMin + 10) continue;
-    const late = Math.floor(rnd() * 25), from = startMin + late, offlineNow = ui % 6 === 5, breakNow = ui % 6 === 3, idleNow = ui % 6 === 4;
+    const late = Math.floor(rnd() * 25), from = nowMin < startMin + 60 ? Math.max(0, nowMin - 120 + late) : startMin + late, offlineNow = ui % 6 === 5, breakNow = ui % 6 === 3, idleNow = ui % 6 === 4;
     const sid = rid('s'), begin = start + from * MIN;
     let state = offlineNow ? 'ended' : breakNow ? 'break' : idleNow ? 'idle' : 'active';
     await q`INSERT INTO tm_sessions (id, user_id, device_id, started_at, ended_at, ended_by, state, state_since, last_beat, demo) VALUES (${sid}, ${u.id}, ${did}, ${begin}, ${offlineNow ? now - 40 * MIN : null}, ${offlineNow ? 'self' : null}, ${state}, ${now - (idleNow ? 9 : 4) * MIN}, ${offlineNow ? now - 40 * MIN : now - 20000}, TRUE)`;
@@ -315,7 +335,44 @@ async function clearDemo(q) {
   const devs = await q`SELECT id FROM tm_devices WHERE demo`; const ids = devs.map((d) => d.id);
   await q`DELETE FROM tm_activity WHERE demo`; await q`DELETE FROM tm_screens WHERE demo`; await q`DELETE FROM tm_sessions WHERE demo`; await q`DELETE FROM tm_alerts WHERE demo`;
   if (ids.length) await q`DELETE FROM tm_commands WHERE device_id = ANY(${ids})`;
+  await q`DELETE FROM tm_commands WHERE user_id LIKE 'tmdemo-%'`;
   await q`DELETE FROM tm_devices WHERE demo`;
+}
+/** Each time the board loads: add the minutes since the last sample and let the made-up people answer commands. */
+async function tickDemo(q) {
+  const open = await q`SELECT * FROM tm_sessions WHERE demo AND ended_at IS NULL AND user_id LIKE 'tmdemo-%'`;
+  const now = Date.now();
+  // commands: answered about 5 seconds after they are sent
+  const cmds = await q`SELECT * FROM tm_commands WHERE user_id LIKE 'tmdemo-%' AND done_at IS NULL AND created_at < ${now - 5000}`;
+  for (const c of cmds) {
+    const s = open.find((x) => x.user_id === c.user_id);
+    let result = { ok: true, note: 'Done' };
+    if (c.kind === 'nudge') {
+      result = { ok: true, note: "I'm here" };
+      if (s && s.state === 'idle') { await q`UPDATE tm_sessions SET state = 'active', state_since = ${now} WHERE id = ${s.id}`; s.state = 'active'; s.state_since = String(now); }
+    } else if (c.kind === 'snapshot') {
+      const [last] = await q`SELECT app, title, device_id FROM tm_activity WHERE user_id = ${c.user_id} ORDER BY at DESC LIMIT 1`;
+      if (last) { const id = rid('p'); await q`INSERT INTO tm_screens (id, user_id, device_id, at, url, blurred, reason, app, title, expires_at, demo) VALUES (${id}, ${c.user_id}, ${last.device_id}, ${now}, 'demo', FALSE, 'instant', ${last.app}, ${last.title}, ${now + 14 * DAY}, TRUE)`; result = { ok: true, screen: id }; }
+      else result = { ok: false, note: 'No screen to capture' };
+    }
+    await q`UPDATE tm_commands SET delivered_at = COALESCE(delivered_at, ${now}), done_at = ${now}, result = ${JSON.stringify(result)} WHERE id = ${c.id}`;
+  }
+  // new minutes: one sample every 5 minutes since the last one (at most the last 30 minutes)
+  for (const s of open) {
+    const [{ m }] = await q`SELECT MAX(at) AS m FROM tm_activity WHERE user_id = ${s.user_id}`;
+    let t = Math.max(Number(m || 0) + 5 * MIN, now - 30 * MIN);
+    if (t > now) { await q`UPDATE tm_sessions SET last_beat = ${now} WHERE id = ${s.id}`; continue; }
+    const tpl = await q`SELECT app, title, url, domain, category, blocked, device_id FROM tm_activity WHERE user_id = ${s.user_id} AND state = 'active' ORDER BY at DESC LIMIT 40`;
+    if (!tpl.length) continue;
+    const [dv] = await q`SELECT kind FROM tm_devices WHERE id = ${s.device_id}`, mobile = dv && dv.kind === 'mobile' ? 1 : 0;
+    for (; t <= now; t += 5 * MIN) {
+      const it = tpl[Math.floor(Math.random() * tpl.length)], idle = s.state === 'idle', brk = s.state === 'break', lvl = idle ? 0.04 : 0.35 + Math.random() * 0.6;
+      await q`INSERT INTO tm_activity (user_id, device_id, session_id, at, secs, state, app, title, url, domain, category, blocked, keys, clicks, moves, touches, idle_secs, demo)
+        VALUES (${s.user_id}, ${it.device_id}, ${s.id}, ${t}, 300, ${brk ? 'break' : 'active'}, ${it.app}, ${it.title}, ${it.url}, ${it.domain}, ${it.category}, ${it.blocked}, ${(1 - mobile) * Math.round(lvl * 80)}, ${Math.round(lvl * 20)}, ${(1 - mobile) * Math.round(lvl * 1000)}, ${mobile * Math.round(lvl * 70)}, ${idle ? 280 : Math.floor(Math.random() * 40)}, TRUE)`;
+      if (!mobile && !idle && !brk && Math.floor(t / (10 * MIN)) !== Math.floor((t - 5 * MIN) / (10 * MIN))) await q`INSERT INTO tm_screens (id, user_id, device_id, at, url, blurred, reason, app, title, expires_at, demo) VALUES (${rid('p')}, ${s.user_id}, ${it.device_id}, ${t}, 'demo', TRUE, 'auto', ${it.app}, ${it.title}, ${now + 14 * DAY}, TRUE)`;
+    }
+    await q`UPDATE tm_sessions SET last_beat = ${now} WHERE id = ${s.id}`;
+  }
 }
 function demoShot(s) {
   const t = (x) => String(x || '').replace(/[<>&"]/g, '');
@@ -374,6 +431,7 @@ export async function monitorApi(req, res) {
   if (req.method === 'GET') {
     if (tm === 'me') { const pols = await loadPolicies(q), [s] = await q`SELECT s.* FROM tm_sessions s JOIN tm_devices d ON d.id = s.device_id WHERE s.user_id = ${me.id} AND d.kind = 'web' AND s.ended_at IS NULL ORDER BY s.started_at DESC LIMIT 1`; return res.json({ policy: policyFor(pols, me), session: s ? { state: s.state, since: Number(s.state_since), start: Number(s.started_at) } : null }); }
     if (!canMonitor(me)) throw new HttpError(403, 'Only managers with Team Monitor access can open this.');
+    if (tm === 'board' || tm === 'day') { try { await tickDemo(q); } catch (e) { /* sample data only */ } }
     if (tm === 'board') return res.json({ ...(await board(q)), canScreens: canScreens(me), isSA: isSA(me) });
     if (tm === 'day') return res.json(await dayDetail(q, me, String(req.query.user || ''), req.query.date));
     if (tm === 'rules') {
@@ -404,7 +462,7 @@ export async function monitorApi(req, res) {
   if (!canMonitor(me)) throw new HttpError(403, 'Only managers with Team Monitor access can do that.');
   const target = String(b.user || '');
   if (['nudge', 'clockout', 'end-idle', 'snapshot'].includes(a)) {
-    const [u] = await q`SELECT id FROM users WHERE id = ${target}`; if (!u) throw new HttpError(404, 'Person not found.');
+    const [u] = isDemoId(target) ? [demoPerson(target)] : await q`SELECT id FROM users WHERE id = ${target}`; if (!u) throw new HttpError(404, 'Person not found.');
     if (a === 'snapshot' && !canScreens(me)) throw new HttpError(403, 'You are not allowed to take screenshots.');
     const id = rid('c'), kind = a === 'end-idle' ? 'clockout' : a;
     await q`INSERT INTO tm_commands (id, user_id, kind, payload, created_at, created_by) VALUES (${id}, ${u.id}, ${kind}, ${JSON.stringify({ message: String(b.message || (a === 'nudge' ? 'Are you still there?' : '')).slice(0, 200), reason: a })}, ${now}, ${me.id})`;
