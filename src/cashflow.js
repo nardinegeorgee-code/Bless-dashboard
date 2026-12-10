@@ -159,6 +159,7 @@ export function cashPage(sec) {
     ${filters(A)}
     ${(sec.notes || []).length ? `<div class="rv-warn">${sec.notes.map(e).join('<br>')}</div>` : ''}
     <nav class="cf-tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" class="${S.tab === k ? 'on' : ''}" data-cf="tab" data-v="${k}">${e(l)}</button>`).join('')}</nav>
+    ${S.rep || S.bank ? `<div class="cf-active"><span>Showing only</span>${S.rep ? `<span class="cf-chip">Salesperson: <b>${e(S.rep)}</b><button data-cf="unrep" aria-label="Show every salesperson">×</button></span>` : ''}${S.bank ? `<span class="cf-chip">Bank or cash box: <b>${e(S.bank)}</b><button data-cf="unbank" aria-label="Show every bank">×</button></span>` : ''}<button class="btn sm" data-cf="unall">← Back to everyone</button></div>` : ''}
     ${body}</div>`;
 }
 
@@ -305,12 +306,12 @@ function outDetail(A) {
 function owedTab(A) {
   const t = A.tot, dueMax = Math.max(1, ...A.due.map((x) => x.v)), ageMax = Math.max(1, ...A.age.map((x) => x.v));
   const repMx = Math.max(1, ...A.reps.map((x) => x.left));
-  const reps = `<div class="tablewrap"><table class="dt"><thead><tr><th>Salesperson</th><th class="num">Customers</th><th class="num">Invoiced</th><th class="num">Collected</th><th class="num">Collected %</th><th class="num">Owed today</th><th class="num">Overdue</th><th style="width:22%"></th></tr></thead><tbody>${A.reps.filter((x) => Math.abs(x.left) > 0.5 || x.invoiced).slice(0, 25).map((x) => `<tr class="rv-click" data-cf="reppick" data-v="${e(x.k === 'No salesperson' ? '' : x.k)}"><td>${e(x.k)}</td><td class="num">${int(x.n)}</td><td class="num">${e(M(x.invoiced))}</td><td class="num">${e(M(x.paid))}</td><td class="num">${pc(x.invoiced > 0 ? x.paid / x.invoiced : null)}</td><td class="num"><b>${e(M(x.left))}</b></td><td class="num ${x.overdue > 0.5 ? 'rv-down' : ''}">${x.overdue > 0.5 ? e(M(x.overdue)) : '–'}</td><td><div class="rv-hbtrack cf-split"><i style="width:${Math.max(0, (x.left - x.overdue) / repMx * 100).toFixed(1)}%"></i><i class="late" style="width:${Math.max(0, x.overdue / repMx * 100).toFixed(1)}%"></i></div></td></tr>`).join('')}</tbody></table></div>`;
+  const reps = `<div class="tablewrap"><table class="dt"><thead><tr><th>Salesperson</th><th class="num">Customers</th><th class="num">Invoiced</th><th class="num">Collected</th><th class="num">Collected %</th><th class="num">Owed today</th><th class="num">Overdue</th><th style="width:22%"></th></tr></thead><tbody>${A.reps.filter((x) => Math.abs(x.left) > 0.5 || x.invoiced).slice(0, 25).map((x) => `<tr class="rv-click${S.rep && S.rep === x.k ? ' rv-selrow' : ''}" data-cf="reppick" data-v="${e(x.k === 'No salesperson' ? '' : x.k)}"><td>${e(x.k)}</td><td class="num">${int(x.n)}</td><td class="num">${e(M(x.invoiced))}</td><td class="num">${e(M(x.paid))}</td><td class="num">${pc(x.invoiced > 0 ? x.paid / x.invoiced : null)}</td><td class="num"><b>${e(M(x.left))}</b></td><td class="num ${x.overdue > 0.5 ? 'rv-down' : ''}">${x.overdue > 0.5 ? e(M(x.overdue)) : '–'}</td><td><div class="rv-hbtrack cf-split"><i style="width:${Math.max(0, (x.left - x.overdue) / repMx * 100).toFixed(1)}%"></i><i class="late" style="width:${Math.max(0, x.overdue / repMx * 100).toFixed(1)}%"></i></div></td></tr>`).join('')}</tbody></table></div>`;
   return `<div class="rv-tiles">${tile('Owed to us today', 'EGP ' + M(t.left), `${int(t.customers)} customers${t.credit < -0.5 ? ` · in credit EGP ${M(-t.credit)}` : ''}`)}${tile('Overdue', 'EGP ' + M(t.overdue), `${pc(t.left ? t.overdue / t.left : 0)} of what is owed · ${int(t.late)} customers`, 'rv-hi')}${tile('Due in the next 7 days', 'EGP ' + M(A.due[1].v), 'expected soon')}${tile('Over 90 days late', 'EGP ' + M(A.age[4].v + A.age[5].v), 'hardest to collect', A.age[5].v > 0.5 ? 'rv-hi' : '')}</div>
     ${A.off.length && A.offOwed > 0.5 ? `<p class="rv-note">Not included here: EGP ${e(M(A.offOwed))} owed by ${A.off.map((k) => SRC_SHORT[k]).join(' and ')} customers (switched off in the filters).</p>` : ''}
     <div class="rv-two">${card('When it falls due', `<div class="rv-hbs-list">${A.due.map((x, i) => hb(x.l, x.v, dueMax, '', i === 0 ? 'cf-late' : '')).join('')}</div>`, '', 'Open customer invoices by their due date.')}
       ${card('How late it is', `<div class="rv-hbs-list">${A.age.map((x, i) => hb(x.l, x.v, ageMax, '', i ? 'cf-late' : '')).join('')}</div>`)}</div>
-    ${card('By salesperson', reps, '', 'Collected % = paid ÷ invoiced in the time frame. Click a salesperson to narrow the whole page to their customers.')}
+    ${card('By salesperson', reps, S.rep ? '<button class="btn sm" data-cf="unall">← Every salesperson</button>' : '', S.rep ? 'Click the salesperson again, or Every salesperson, to see everyone.' : 'Collected % = paid ÷ invoiced in the time frame. Click a salesperson to narrow the whole page to their customers.')}
     ${distTable(A)}
     ${S.sel !== null ? statement(A) : ''}`;
 }
@@ -378,7 +379,10 @@ document.addEventListener('click', (ev) => {
   else if (a === 'inBy') { S.inBy = v; S.inPage = 0; }
   else if (a === 'inKind') { S.inKind = v; S.inPage = 0; }
   else if (a === 'inPage') S.inPage = +v;
-  else if (a === 'reppick') { S.rep = v; S.page = 0; S.sel = null; }
+  else if (a === 'reppick') { S.rep = S.rep === v ? '' : v; S.page = 0; S.sel = null; }
+  else if (a === 'unrep') { S.rep = ''; S.page = 0; S.sel = null; }
+  else if (a === 'unbank') S.bank = '';
+  else if (a === 'unall') { S.rep = ''; S.bank = ''; S.page = 0; S.sel = null; }
   else if (a === 'sort') { S.sort = v; S.page = 0; }
   else if (a === 'page') S.page = +v;
   else if (a === 'selgo') { S.tab = 'owed'; S.sel = +v; S.view = 'pays'; S.mPage = 0; H.rerender(); scrollTo('cf-stmt'); return; }
