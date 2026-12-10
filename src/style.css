@@ -2833,3 +2833,4 @@ body{margin:0}
 @media (max-width:760px){.tm-f2{grid-template-columns:1fr}.tm-date{margin-left:0}}
 .tm-sample{font-style:normal;font-size:.62rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;background:var(--accent-soft);color:var(--accent);padding:2px 7px;border-radius:999px;vertical-align:middle;font-family:var(--f-body,inherit)}
 .tm-shot.inst{border:2px solid var(--accent);background:var(--accent-soft)}.tm-shot.inst b{color:var(--accent)}
+.tm-c-mixed{background:#fdf0d5;color:#8a5a00}.tm-split{display:flex;gap:6px;flex-wrap:wrap;white-space:normal!important}.tm-split i{font-style:normal;font-weight:600;font-size:.68rem;padding:1px 7px;border-radius:999px}
