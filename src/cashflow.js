@@ -18,6 +18,10 @@ const S = {
 };
 let RAW = null, MEMO = { key: '', val: null };
 const DAY = 86400000;
+// Couriers and payment companies that collect the Shopify orders and pay us in bulk
+const COLLECTOR = /paymob|bosta|abc[- ]|cargo|aramex|mylerz|valu|fawry|shopify|end ?user/i;
+// Settlements on a shopper's account through a courier or gateway statement: paid, but the cash comes later from the collector
+const COURIER_J = /cargo|courier|bosta|paymob|aramex|mylerz|statement|shopify/i;
 const SRC = [['b2b', 'Distributors and pharmacies'], ['shop', 'Shopify orders (made automatically)'], ['market', 'Noon, Amazon and online end users']];
 const SRC_SHORT = { b2b: 'Distributors', shop: 'Shopify', market: 'Noon & Amazon' };
 
@@ -66,7 +70,7 @@ function sources() {
   });
   const votes = P.map(() => ({ b2b: 0, shop: 0, market: 0 }));
   RAW.inv.forEach((r, i) => { votes[r[0]][invSrc[i]]++; });
-  const partSrc = P.map((p, i) => { const v = votes[i]; if (v.b2b + v.shop + v.market === 0) return chanOf(p, '') === CH_MARKET ? 'market' : 'b2b'; return v.shop >= v.b2b && v.shop >= v.market ? 'shop' : v.market > v.b2b ? 'market' : 'b2b'; });
+  const partSrc = P.map((p, i) => { const v = votes[i]; if (chanOf(p, '') === CH_MARKET) return 'market'; if (COLLECTOR.test(p)) return 'shop'; if (v.b2b + v.shop + v.market === 0) return 'b2b'; return v.shop >= v.b2b && v.shop >= v.market ? 'shop' : v.market > v.b2b ? 'market' : 'b2b'; });
   const repOfP = P.map(() => []); RAW.inv.forEach((r) => repOfP[r[0]].push(RAW.reps[r[6]]));
   const partRep = repOfP.map(mostOf);
   const botBy = mostOf(RAW.inv.filter((r, i) => invSrc[i] === 'shop').map((r) => C[r[8]]));
@@ -96,7 +100,7 @@ function compute() {
     if (left > 0.005) { const late = due ? tn - dnum(due) : 0; if (late > 0) { x.overdue += left; x.oldest = Math.max(x.oldest, late); } const ai = AGE.findIndex((a) => late >= a[1] && late <= a[2]); x.age[ai < 0 ? 0 : ai] += left; }
   }
   for (const r of pay) {
-    const x = get(r[0]), d = r[1], v = r[2], cash = r[5] !== 1;
+    const x = get(r[0]), d = r[1], v = r[2], cash = r[5] !== 1 || COURIER_J.test(r[4] || '');
     if (inF(d)) { if (cash) { x.paid += v; x.nPay++; } else x.adj += v; }
     if (d >= start) x.after -= v;
     if (cash && v > 0 && d >= x.lastPay) { x.lastPayV = d === x.lastPay ? x.lastPayV + v : v; x.lastPay = d; }
@@ -171,7 +175,7 @@ function filters(A) {
       <label class="rv-sel">Salesperson <select class="input" data-cfi="rep"><option value="">Everyone</option>${reps.map((r) => `<option ${S.rep === r ? 'selected' : ''}>${e(r)}</option>`).join('')}</select></label>
       <label class="rv-sel">Bank or cash box <select class="input" data-cfi="bank"><option value="">All of them</option>${banks.map((b) => `<option ${S.bank === b ? 'selected' : ''}>${e(b)}</option>`).join('')}</select></label>
       ${S.rep || S.bank || !S.src.b2b || S.src.shop || !S.src.market || S.preset !== 'all' ? '<button class="btn sm ghost" data-cf="reset">Clear filters</button>' : ''}</div>
-    ${SR.nShop ? `<p class="rv-note cf-fnote">Shopify orders: ${int(SR.nShop)} invoices made automatically by the Shopify connector (Shopify sales team${SR.botBy ? `, created under <b>${e(SR.botBy)}</b>` : ''}), one per web order. Their customers are web shoppers, not distributors. Noon and Amazon orders (made by OdooBot) have their own switch.</p>` : ''}
+    ${SR.nShop ? `<p class="rv-note cf-fnote">Shopify orders: ${int(SR.nShop)} invoices made automatically by the Shopify connector (Shopify sales team${SR.botBy ? `, created under <b>${e(SR.botBy)}</b>` : ''}), one per web order. Each order is closed when the courier's statement (ABC Cargo) is booked; the cash reaches the bank later from the couriers and payment companies (Paymob, Bosta, ABC, Shopify-End user), which count as Shopify money in. Noon and Amazon orders (made by OdooBot) have their own switch.</p>` : ''}
   </section>`;
 }
 
@@ -325,10 +329,10 @@ function statement(A) {
   const x = A.list.find((r) => r.pi === S.sel); if (!x) return '';
   const pi = x.pi, start = A.from + '-01', end = A.to + '-31';
   const moves = [...A.inv.filter((r) => r[0] === pi && r[1] >= start && r[1] <= end).map((r) => ({ d: r[1], doc: r[5], kind: r[3] >= 0 ? 'Invoice' : 'Credit note', debit: r[3] > 0 ? r[3] : 0, credit: r[3] < 0 ? -r[3] : 0, due: r[2], left: r[4] })),
-    ...A.pay.filter((r) => r[0] === pi && r[1] >= start && r[1] <= end).map((r) => ({ d: r[1], doc: r[3], kind: r[5] === 1 ? 'Adjustment (' + (r[4] || 'journal') + ')' : r[2] >= 0 ? 'Payment' : 'Money paid back', debit: r[2] < 0 ? -r[2] : 0, credit: r[2] > 0 ? r[2] : 0, journal: r[4] }))].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.kind.localeCompare(b.kind)));
+    ...A.pay.filter((r) => r[0] === pi && r[1] >= start && r[1] <= end).map((r) => ({ d: r[1], doc: r[3], kind: r[5] === 1 && !COURIER_J.test(r[4] || '') ? 'Adjustment (' + (r[4] || 'journal') + ')' : r[2] >= 0 ? (r[5] === 1 ? 'Paid through ' + r[4] : 'Payment') : 'Money paid back', debit: r[2] < 0 ? -r[2] : 0, credit: r[2] > 0 ? r[2] : 0, journal: r[4] }))].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : a.kind.localeCompare(b.kind)));
   let bal = x.opening; for (const m of moves) { bal += m.debit - m.credit; m.bal = bal; }
   const open = A.inv.filter((r) => r[0] === pi && Math.abs(r[4]) > 0.005).sort((a, b) => (a[2] || '9') < (b[2] || '9') ? -1 : 1), tn = dnum(RAW.today);
-  const pays = moves.filter((m) => m.kind === 'Payment');
+  const pays = moves.filter((m) => m.kind === 'Payment' || m.kind.startsWith('Paid through'));
   const ms = A.months, mInv = ms.map((k) => sum(moves.filter((m) => m.d.startsWith(k)), (m) => m.debit)), mPay = ms.map((k) => sum(moves.filter((m) => m.d.startsWith(k)), (m) => m.credit)), mx = Math.max(1, ...mInv, ...mPay);
   const chart = `<div class="cf-g sm" style="--n:${ms.length}">${ms.map((k, i) => `<div class="cf-gm" title="${e(mLabel(k, true))}: invoiced ${e(money(mInv[i]))}, paid ${e(money(mPay[i]))}"><div class="cf-gb"><i class="inv" style="height:${(mInv[i] / mx * 100).toFixed(1)}%"></i><i class="in" style="height:${(mPay[i] / mx * 100).toFixed(1)}%"></i></div><span class="rv-cl">${e(mLabel(k))}</span></div>`).join('')}</div><div class="rv-legend"><span><i class="rv-sw cf-inv"></i>Invoiced</span><span><i class="rv-sw cf-in"></i>Paid</span></div>`;
   const per = 20, list = S.view === 'moves' ? moves : S.view === 'pays' ? pays : open, pages = Math.ceil(list.length / per), page = Math.min(S.mPage, Math.max(0, pages - 1)), show = list.slice(page * per, page * per + per);
