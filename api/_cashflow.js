@@ -37,6 +37,14 @@ export function purposeOf(a, dir = 'out') {
   return 'Other';
 }
 
+/** Which group a bank or cash account belongs to on the page. */
+export function balType(n) {
+  if (/suspense|outstanding|transit|collector|reconcile|معلق|تحت التحصيل/i.test(n)) return 'transit';
+  if (/o\/d|overdraft|principal|\bloan|قرض|مكشوف/i.test(n)) return 'od';
+  if (/cheque|check|notes receivable|اوراق قبض|أوراق قبض|شيك/i.test(n)) return 'cheques';
+  if (/cash|car \d|shop|خزين|خزن|عهد|نقدي/i.test(n)) return 'cash';
+  return 'bank';
+}
 /** Compact the Odoo rows (pure, so it can be tested without Odoo). */
 export function compactCash({ moves, pays, outs, ins = [], balances = [], today }) {
   const T = String(today).slice(0, 10), cur = T.slice(0, 7), months = [];
@@ -132,7 +140,7 @@ export async function buildCash(cfg, today) {
       try { g = (await call(cfg, 'account.move.line', 'formatted_read_group', [dom], { groupby: ['account_id'], aggregates: ['balance:sum'] })).map((x) => ({ account_id: x.account_id, balance: x['balance:sum'] ?? x.balance })); }
       catch (err) { g = await call(cfg, 'account.move.line', 'read_group', [dom, ['balance:sum'], ['account_id']]); }
       const byId = new Map(accs.map((a) => [a.id, a]));
-      balances = g.map((x) => { const a = byId.get(nid(x.account_id)) || {}, n = String(a.name || nm(x.account_id)); return { name: ((a.code ? a.code + ' ' : '') + n).trim(), v: n0(x.balance), type: a.account_type === 'asset_cash' || /^1010/.test(String(a.code || '')) || /cash|bank|nbe|aaib|qnb|cib|خزين|خزن|بنك/i.test(n) ? (/cash box|cash\b|خزين|خزن|عهد/i.test(n) ? 'cash' : 'bank') : /cheque|notes receivable|اوراق قبض|أوراق قبض|شيك/i.test(n) ? 'cheques' : 'transit' }; }).filter((b) => Math.abs(b.v) >= 0.5).sort((a, b) => b.v - a.v);
+      balances = g.map((x) => { const a = byId.get(nid(x.account_id)) || {}, n = String(a.name || nm(x.account_id)); return { name: ((a.code ? a.code + ' ' : '') + n).trim(), v: n0(x.balance), type: balType(n) }; }).filter((b) => Math.abs(b.v) >= 0.5).sort((a, b) => b.v - a.v);
     }
   } catch (err) { notes.push('Bank and cash balances could not be read: ' + String(err.message || err).slice(0, 120)); }
   // the accounts behind 'Other', biggest first, so they can be checked and named

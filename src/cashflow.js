@@ -112,7 +112,7 @@ function compute() {
     return { k, inv: sum(inv.filter((r) => r[1].startsWith(k)), (r) => r[3]), cin: cust, refunds, other, cout, net: cust + other - cout - refunds, src: bySrcM[mi] };
   });
   // bank and cash at each month end: today's balances, walked back with every bank and cash movement (all sources)
-  const bal = RAW.balances || [], today = sum(bal.filter((b) => b[2] !== 'transit'), (b) => b[1]);
+  const bal = RAW.balances || [], today = sum(bal.filter((b) => b[2] === 'bank' || b[2] === 'cash' || b[2] === 'cheques'), (b) => b[1]);
   let closing = null;
   if (bal.length && !S.bank) {
     const net = (k) => sum((RAW.cin || []).filter((r) => r[0].startsWith(k)), (r) => r[1]) - sum(RAW.out.filter((r) => r[0].startsWith(k)), (r) => r[1]);
@@ -194,13 +194,13 @@ function overviewTab(A) {
     ${row('<b>Cash out</b>', (m) => (m ? -m.cout : -tot('cout')), 'cf-outr')}
     ${A.kinds.slice(0, 5).map((k, ki) => row('&nbsp;&nbsp;' + e(k), (m, i) => (m ? -(A.outByMonth[i][k] || 0) : -A.outKinds[k]), 'cf-sub')).join('')}
     ${row('<b>Net cash</b>', (m) => (m ? m.net : A.tot.net), 'cf-netr')}
-    ${A.closing ? row('Bank and cash at month end', (m, i) => (m ? A.closing[i] : null), 'cf-bal') : ''}
+    ${A.closing ? row('Bank and cash at month end, after overdrafts', (m, i) => (m ? A.closing[i] : null), 'cf-bal') : ''}
     ${row('Collected', (m) => (m ? (m.inv > 0 ? m.cin / m.inv : null) : coll), 'cf-dim', (v) => pc(v))}
   </tbody></table></div>`;
   const outTot = sum(Object.values(A.outKinds)), outMx = Math.max(1, ...Object.values(A.outKinds));
   const inParts = [...(S.src.b2b ? [['Distributors and pharmacies', A.bySrc.b2b]] : []), ...(S.src.shop ? [['Shopify orders', A.bySrc.shop]] : []), ...(S.src.market ? [['Noon, Amazon, online', A.bySrc.market]] : []), ...Object.entries(A.otherIn)].sort((a, b) => b[1] - a[1]), inMx = Math.max(1, ...inParts.map((x) => x[1]));
   return `<div class="rv-tiles">
-      ${A.bal.length ? tile('Bank and cash today', 'EGP ' + M(A.today), `${A.bal.filter((b) => b[2] === 'bank').length} banks · ${A.bal.filter((b) => b[2] === 'cash').length} cash boxes${sum(A.bal.filter((b) => b[2] === 'transit'), (b) => b[1]) ? ` · EGP ${M(sum(A.bal.filter((b) => b[2] === 'transit'), (b) => b[1]))} on its way` : ''}`) : ''}
+      ${A.bal.length ? (() => { const od = sum(A.bal.filter((b) => b[2] === 'od'), (b) => b[1]); return tile('Bank and cash today', 'EGP ' + M(A.today), `banks, cash boxes and cheques${od < -0.5 ? ` · overdraft and loans EGP ${M(-od)}` : ''}`, A.today < 0 ? 'rv-hi' : ''); })() : ''}
       ${tile('Cash in', 'EGP ' + M(t.cin + t.otherIn), `customers EGP ${M(t.cin)} · collected ${pc(coll)} of invoiced`)}
       ${tile('Cash out', 'EGP ' + M(t.cout + t.refunds), A.kinds.slice(0, 2).map((k) => `${k.toLowerCase()} ${M(A.outKinds[k])}`).join(' · '))}
       ${tile('Net cash', (t.net >= 0 ? '+' : '−') + 'EGP ' + M(Math.abs(t.net)), `${A.months.length} month${A.months.length === 1 ? '' : 's'}`, t.net >= 0 ? '' : 'rv-hi')}
@@ -213,9 +213,9 @@ function overviewTab(A) {
     ${A.bal.length ? balancesCard(A) : ''}`;
 }
 function balancesCard(A) {
-  const groups = [['bank', 'Banks'], ['cash', 'Cash boxes'], ['cheques', 'Cheques waiting to be cashed'], ['transit', 'On its way (outstanding and in-transit)']];
+  const groups = [['bank', 'Banks'], ['cash', 'Cash boxes and car cash'], ['cheques', 'Cheques waiting to be cashed'], ['od', 'Overdrafts and bank loans'], ['transit', 'Still to be matched (outstanding, suspense, collectors)']];
   return card('Bank and cash today', `<div class="cf-bals">${groups.map(([k, l]) => { const g = A.bal.filter((b) => b[2] === k); if (!g.length) return ''; return `<div class="cf-balg"><div class="cf-balh"><span>${e(l)}</span><b>${e(money(sum(g, (b) => b[1])))}</b></div>${g.map((b) => `<div class="cf-balr"><bdi>${e(b[0])}</bdi><span class="${b[1] < 0 ? 'rv-down' : ''}">${e(money(b[1]))}</span></div>`).join('')}</div>`; }).join('')}</div>`, '',
-    'Balances of every bank, cash box, cheques and in-transit account in Odoo as of today (posted entries). "On its way" is money already recorded as paid or received that has not yet cleared in a bank statement.');
+    'Balances in Odoo as of today (posted entries). "Bank and cash today" adds banks, cash boxes and cheques only. Overdrafts and loans are money the banks lent. "Still to be matched" is money recorded as paid or received that has not yet been matched to a bank statement or handed in by collectors; the accountant should clear these.');
 }
 
 /* ---------- Money in ---------- */
