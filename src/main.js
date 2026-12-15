@@ -339,7 +339,7 @@ function mount(){
     <select class="select" id="f-user" style="width:auto" aria-label="Filter by person"></select>
     <select class="select" id="f-kind" style="width:auto" aria-label="Filter by type"><option value="">Responses and uploads</option><option value="resp" ${S.fKind==='resp'?'selected':''}>Responses to instructions</option><option value="free" ${S.fKind==='free'?'selected':''}>Uploads without instruction</option></select></div><div id="live"></div>`;
   else if(S.route==='eval'){v.innerHTML=`<div class="head"><div><h1>Team evaluation</h1><p>Monthly KPIs and ranking. You enter the speed and accuracy percentages; HR gives behaviour once a month.</p></div></div><div id="live"></div>`;if(!S.ev.data&&!S.ev.loading)loadEval();else renderEval(true)}
-  else if(S.route==='odoo'){v.innerHTML=`<div class="head"><div><h1>Odoo</h1><p>The executive brief first, then supply, sales and finance, read live from Odoo.</p></div></div><div id="live"></div>`;if(!S.od.cache[S.od.tab+'|'+(S.od.month||'')]&&!S.od.loading)loadOdoo();else renderOdoo()}
+  else if(S.route==='odoo'){v.innerHTML=`<div class="head"><div><h1>Odoo</h1><p>${isAdmin()?'Start with Commercial: today, your team, customers and money. Every other report is under More reports.':'The executive brief first, then supply, sales and finance, read live from Odoo.'}</p></div></div><div id="live"></div>`;if(!S.od.cache[S.od.tab+'|'+(S.od.month||'')]&&!S.od.loading)loadOdoo();else renderOdoo()}
   else if(S.route==='meta'){v.innerHTML=`<div class="head"><div><h1>Meta Ads</h1><p>Facebook and Instagram advertising, synced from Meta every day at 6 PM. Pause campaigns and change budgets from here.</p></div></div><div id="live"></div>`;if(!S.meta.cache[S.meta.tab+'|'+(S.meta.month||'')]&&!S.meta.loading)loadMeta();else renderMeta()}
   else if(S.route==='shop'){v.innerHTML=`<div class="head"><div><h1>Shopify</h1><p>Sales, funnel, products, customer experience and retention, one tab each.</p></div></div><div id="live"></div>`;if(S.an.tab==='overview'){if(!S.shop.data&&!S.shop.loading)loadShop()}else loadAn();}
   else if(S.route==='game'){v.innerHTML=`<div class="head"><div><h1>Bless Game</h1><p>A quick quiz about our products and customers. Every question comes from real orders.</p></div></div><div id="live"></div>`}
@@ -2760,7 +2760,13 @@ function anReps(sec){
 const OD_GROUPS=[['brief','Executive brief',[['brief','Executive brief']]],['supply','Supply',[['suppliers','Suppliers'],['raw','Raw materials'],['packaging','Packaging'],['finished','Finished goods'],['inventory','All stock'],['forecast','Order forecast']]],['sales','Sales',[['policy','Sales plan'],['prices','Price list'],['live','Live tracker'],['sales','Sales'],['distributors','Distributors'],['people','Salespeople'],['growth','Growth radar'],['review','Sales review'],['fkpi','Field KPIs']]],['field','BLESS field',[['plan','Targets & plan'],['org','Channels & teams'],['visits','Visits'],['customers','Customers & zones'],['delivery','Delivery & cars'],['deals','Discounts & bonus'],['quality','Cancels, returns & checks'],['online','Online'],['app','Sales app'],['gifts','Gifts & samples'],['make','Production & stock count'],['eta','E-invoicing (ETA)']]],['finance','Finance',[['profit','Cost & profit'],['cash','Cash flow'],['salaries',"Employees' salaries"],['in','Money in'],['out','Money out'],['trial','Trial balance'],['pnl','Profit & loss'],['balance','Balance sheet']]],['team','Team',[['hr','Employees']]]];
 /* The Growth radar is for the Super Admin only: everyone else does not get the tab. */
 /* The Growth radar and the Sales review are for the Super Admin only. */
-const OD_ADMIN=new Set(['growth','review','fkpi','salaries']);
+const OD_ADMIN=new Set(['growth','review','fkpi','salaries','c-today','c-team','c-cust','c-money']);
+/* The Super Admin's Odoo page opens on a Commercial home, in the order a commercial manager works: Today, Team,
+   Customers, Money, Monthly review, Targets & plan. Every other report folds under "More reports".
+   Everyone else keeps the groups they had (OD_GROUPS). The c- tabs are views of the Field KPIs data (tab fkpi). */
+const OD_COMMERCIAL=['commercial','Commercial',[['c-today','Today'],['c-team','Team'],['c-cust','Customers'],['c-money','Money'],['review','Monthly review'],['policy','Targets & plan']]];
+const OD_GROUPS_ADMIN=[OD_COMMERCIAL,...OD_GROUPS.map(([g,l,ps])=>[g,l,ps.filter(x=>!['policy','review','fkpi'].includes(x[0]))])];
+const srvTab=t=>String(t||'').startsWith('c-')||t==='fkpi'?'fkpi':t;
 initReview({money:v=>money(v),esc,rerender:()=>renderOdoo()});
 initKpi({money:v=>money(v),esc,rerender:()=>renderOdoo()});
 initCash({money:v=>money(v),esc,rerender:()=>renderOdoo()});
@@ -2768,18 +2774,20 @@ initSalaries({money:v=>money(v),esc,rerender:()=>renderOdoo()});
 initMonitor({api,esc,avatar:a=>avatarSVG(a),roles:ROLES,users:()=>S.users||[],route:()=>S.route,toast});
 const OD_CEO=new Set(['forecast']); // Super Admin and CEO only
 const odTabOk=t=>isAdmin()||isCeo()||myReports().includes('dash')||myReports().includes('odoo')||myReports().includes('odoo:'+t);
-const odGroups=()=>isAdmin()?OD_GROUPS:OD_GROUPS.map(([g,l,ps])=>[g,l,ps.filter(x=>!OD_ADMIN.has(x[0])&&(!OD_CEO.has(x[0])||isCeo())&&odTabOk(x[0]))]).filter(g=>g[2].length);
+const odGroups=()=>isAdmin()?OD_GROUPS_ADMIN:OD_GROUPS.map(([g,l,ps])=>[g,l,ps.filter(x=>!OD_ADMIN.has(x[0])&&(!OD_CEO.has(x[0])||isCeo())&&odTabOk(x[0]))]).filter(g=>g[2].length);
 const odGroup=t=>odGroups().find(g=>g[2].some(x=>x[0]===t))||odGroups()[0];
 S.od={tab:'brief',month:'',cache:{},loading:false,err:'',data:null};
 async function loadOdoo(_m,refresh){
   const od=S.od;
+  if(!od.started){od.started=1;if(isAdmin()&&od.tab==='brief')od.tab='c-today'}
+  if(isAdmin()&&od.tab==='fkpi')od.tab='c-today';
   if((OD_ADMIN.has(od.tab)||(OD_CEO.has(od.tab)&&!isCeo())||!odTabOk(od.tab))&&!isAdmin()){const f=odGroups()[0];od.tab=f?f[2][0][0]:'brief'}
-  const pq=od.tab==='policy'?(S.pol.m?'pm='+S.pol.m:''):od.tab==='prices'?(S.pr2.m?'pm='+S.pr2.m:''):OD_ADMIN.has(od.tab)||OD_CEO.has(od.tab)||od.tab==='plan'||od.tab==='cash'?'':od.tab==='live'?[S.lv&&S.lv.m==='prev'?'lvm=prev':'',S.lv&&S.lv.x==='sales'?'lvx=sales':''].filter(Boolean).join('&'):perQuery(),key=od.tab+'|'+pq;
+  const pq=od.tab==='policy'?(S.pol.m?'pm='+S.pol.m:''):od.tab==='prices'?(S.pr2.m?'pm='+S.pr2.m:''):OD_ADMIN.has(od.tab)||OD_CEO.has(od.tab)||od.tab==='plan'||od.tab==='cash'?'':od.tab==='live'?[S.lv&&S.lv.m==='prev'?'lvm=prev':'',S.lv&&S.lv.x==='sales'?'lvx=sales':''].filter(Boolean).join('&'):perQuery(),key=srvTab(od.tab)+'|'+pq;
   if(!refresh&&od.cache[key]){od.data=od.cache[key];od.loading=false;renderOdoo();return}
   const want=od.tab; // the tab this request is for: a slow answer must not replace a tab opened after it
   od.loading=true;od.err='';renderOdoo();
   try{
-    const d=await api('GET','/api/odoo?tab='+want+(pq?'&'+pq:'')+(refresh?'&refresh=1':''));
+    const d=await api('GET','/api/odoo?tab='+srvTab(want)+(pq?'&'+pq:'')+(refresh?'&refresh=1':''));
     od.cache[key]=d; // always kept, so coming back to that tab is instant
     if(od.tab!==want)return;
     od.data=d;
@@ -2794,12 +2802,12 @@ function odooSetup(missing){
 }
 function renderOdoo(){
   if(S.screen!=='app'||S.route!=='odoo')return;const L=$('#live');if(!L)return;
-  const od=S.od,d=od.data,grp=odGroup(od.tab),tabs=`<div class="subtabs" role="tablist">${odGroups().map(([g,l,ps])=>`<button role="tab" class="subtab${grp[0]===g?' on':''}" aria-selected="${grp[0]===g}" data-act="od-tab" data-tab="${(od.last&&od.last[g])||ps[0][0]}">${l}</button>`).join('')}</div>${grp[2].length>1?`<div class="subtabs pills" role="tablist" aria-label="${grp[1]}">${grp[2].map(([k,l])=>`<button role="tab" class="subtab${od.tab===k?' on':''}" aria-selected="${od.tab===k}" data-act="od-tab" data-tab="${k}">${l}</button>`).join('')}</div>`:''}`;
-  if(!d||d.tab!==od.tab){L.innerHTML=tabs+(od.err?`<div class="empty"><b>Could not reach Odoo</b><span>${esc(od.err)}</span><button class="btn" data-act="od-refresh">Try again</button></div>`:empty('Loading…','Asking Odoo for the numbers. This can take a few seconds.'));return}
+  const od=S.od,d=od.data,grp=odGroup(od.tab),gBtn=([g,l,ps])=>`<button role="tab" class="subtab${grp[0]===g?' on':''}" aria-selected="${grp[0]===g}" data-act="od-tab" data-tab="${(od.last&&od.last[g])||ps[0][0]}">${l}</button>`,gs0=odGroups(),com=isAdmin()&&gs0[0]&&gs0[0][0]==='commercial',open=com&&(od.more||grp[0]!=='commercial'),tabs=(com?`<div class="subtabs od-top" role="tablist">${gBtn(gs0[0])}<button type="button" class="btn sm od-more" data-act="od-more" aria-expanded="${open}">More reports ${open?'▴':'▾'}</button></div>${open?`<div class="subtabs od-others" role="tablist" aria-label="More reports">${gs0.slice(1).map(gBtn).join('')}</div>`:''}`:`<div class="subtabs" role="tablist">${gs0.map(gBtn).join('')}</div>`)+`${grp[2].length>1?`<div class="subtabs pills" role="tablist" aria-label="${grp[1]}">${grp[2].map(([k,l])=>`<button role="tab" class="subtab${od.tab===k?' on':''}" aria-selected="${od.tab===k}" data-act="od-tab" data-tab="${k}">${l}</button>`).join('')}</div>`:''}`;
+  if(!d||d.tab!==srvTab(od.tab)){L.innerHTML=tabs+(od.err?`<div class="empty"><b>Could not reach Odoo</b><span>${esc(od.err)}</span><button class="btn" data-act="od-refresh">Try again</button></div>`:empty('Loading…','Asking Odoo for the numbers. This can take a few seconds.'));return}
   if(d.configured===false){L.innerHTML=tabs+odooSetup(d.missing);return}
   if(d.tab==='growth'){const gs=d.sections.find(x=>x.kind==='growth'),y0=window.scrollY;L.innerHTML=tabs+(od.err?`<div class="panel" style="border-color:var(--danger)"><b style="color:var(--danger)">Problem</b><p class="body-text">${esc(od.err)}</p></div>`:'')+(gs?growthPage(gs):empty('Nothing to show','The report came back empty.'))+`<p><button class="btn sm" data-act="od-refresh" ${od.loading?'disabled':''}>${od.loading?'Loading…':'Refresh from Odoo'}</button></p>`;window.scrollTo(0,y0);return}
   if(d.tab==='review'){const gs=d.sections.find(x=>x.kind==='review'),y0=window.scrollY;L.innerHTML=tabs+(od.err?`<div class="panel" style="border-color:var(--danger)"><b style="color:var(--danger)">Problem</b><p class="body-text">${esc(od.err)}</p></div>`:'')+(gs?reviewPage(gs):empty('Nothing to show','The report came back empty.'))+`<p><button class="btn sm" data-act="od-refresh" ${od.loading?'disabled':''}>${od.loading?'Loading…':'Refresh numbers'}</button></p>`;window.scrollTo(0,y0);return}
-  if(d.tab==='fkpi'){const gs=d.sections.find(x=>x.kind==='fkpi'),y0=window.scrollY;L.innerHTML=tabs+(od.err?`<div class="panel" style="border-color:var(--danger)"><b style="color:var(--danger)">Problem</b><p class="body-text">${esc(od.err)}</p></div>`:'')+(gs?kpiPage(gs):empty('Nothing to show','The report came back empty.'))+`<p><button class="btn sm" data-act="od-refresh" ${od.loading?'disabled':''}>${od.loading?'Loading…':'Refresh numbers'}</button></p>`;window.scrollTo(0,y0);return}
+  if(d.tab==='fkpi'){const gs=d.sections.find(x=>x.kind==='fkpi'),y0=window.scrollY;L.innerHTML=tabs+(od.err?`<div class="panel" style="border-color:var(--danger)"><b style="color:var(--danger)">Problem</b><p class="body-text">${esc(od.err)}</p></div>`:'')+(gs?kpiPage(gs,od.tab.startsWith('c-')?od.tab.slice(2):'today'):empty('Nothing to show','The report came back empty.'))+`<p><button class="btn sm" data-act="od-refresh" ${od.loading?'disabled':''}>${od.loading?'Loading…':'Refresh numbers'}</button></p>`;window.scrollTo(0,y0);return}
   if(d.tab==='cash'){const gs=d.sections.find(x=>x.kind==='cash'),y0=window.scrollY;L.innerHTML=tabs+(od.err?`<div class="panel" style="border-color:var(--danger)"><b style="color:var(--danger)">Problem</b><p class="body-text">${esc(od.err)}</p></div>`:'')+(gs?cashPage(gs):empty('Nothing to show','The report came back empty.'))+`<p><button class="btn sm" data-act="od-refresh" ${od.loading?'disabled':''}>${od.loading?'Loading…':'Refresh numbers'}</button></p>`;window.scrollTo(0,y0);return}
   if(d.tab==='salaries'){const gs=d.sections.find(x=>x.kind==='salaries'),y0=window.scrollY;L.innerHTML=tabs+(od.err?`<div class="panel" style="border-color:var(--danger)"><b style="color:var(--danger)">Problem</b><p class="body-text">${esc(od.err)}</p></div>`:'')+(gs?salariesPage(gs):empty('Nothing to show','The report came back empty.'))+`<p><button class="btn sm" data-act="od-refresh" ${od.loading?'disabled':''}>${od.loading?'Loading…':'Refresh numbers'}</button></p>`;window.scrollTo(0,y0);return}
   if(d.tab==='prices'){const gs=d.sections.find(x=>x.kind==='prices'),y0=window.scrollY;L.innerHTML=tabs+(gs&&gs.error?`<div class="empty"><b>Could not build the price list</b><span>${esc(gs.error)}</span><button class="btn" data-act="od-refresh">Try again</button></div>`:gs?pricesPage(gs):empty('Nothing to show',''));window.scrollTo(0,y0);return}
@@ -3128,6 +3136,7 @@ document.addEventListener('click',async e=>{
   else if(a==='rep-open'){S.od.rep=b.dataset.rep;renderOdoo();window.scrollTo(0,0)}
   else if(a==='rep-close'){S.od.rep='';renderOdoo();window.scrollTo(0,0)}
   else if(a==='rep-send'){const pp=((S.od.data&&S.od.data.sections)||[]).flatMap(x=>x.people||[]).find(x=>x.name===b.dataset.rep);if(pp){const g=pp.targetPct!==null&&pp.targetPct!==undefined;S.sendDraft={title:('Follow up: '+pp.name).slice(0,120),body:`Please review the numbers for ${pp.name}: ${fmtNum(pp.cur.orders)} orders, ${fmtNum(pp.distributors)} distributors${g?', '+Math.round(pp.targetPct)+'% of target':''}. Agree the next steps and report back.`,priority:'high',days:3};go('send')}}
+  else if(a==='od-more'){S.od.more=!S.od.more;renderOdoo()}
   else if(a==='od-tab'){S.od.rep='';S.od.tab=b.dataset.tab;(S.od.last=S.od.last||{})[odGroup(S.od.tab)[0]]=S.od.tab;S.od.err='';loadOdoo()}
   else if(a==='od-refresh')loadOdoo(undefined,true);
   else if(a==='trk-start')trkConsent();

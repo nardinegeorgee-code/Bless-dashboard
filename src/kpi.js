@@ -6,7 +6,7 @@ import { KRULES, customers, planOf, missing, scorecard, month, weekStart, addD, 
 let H = { money: (v) => String(Math.round(v)), esc: (s) => String(s ?? ''), rerender: () => {} };
 export function initKpi(h) { H = { ...H, ...h }; }
 
-const S = { view: 'plan', rep: '', day: '', week: '', cf: 'all', q: '', page: 0, missAll: false, open: null };
+const S = { tp: 'month', lastView: '', rep: '', day: '', week: '', cf: 'all', q: '', page: 0, missAll: false, open: null };
 let RAW = null, CUST = null;
 
 /* ---------- formatting ---------- */
@@ -56,7 +56,7 @@ function planView() {
   }
   const miss = missing(RAW, C, repFilter()), shown = S.missAll ? miss : miss.slice(0, 15);
   const missBody = miss.length ? `<div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Customer</th><th>Salesperson</th><th>Why they need a visit</th><th class="num">Money at stake</th><th>Last visit plan</th></tr></thead><tbody>${shown.map(({ c, value }) => `<tr><td><b>${e(c.n)}</b><div class="muted kp-s">${[c.cls ? 'Class ' + c.cls : '', c.city].filter(Boolean).map(e).join(' · ')}</div></td><td>${e(repName(c.rep))}</td><td>${c.why.map((w) => tag(w.t, whyCls[w.k])).join(' ')}${c.nextLate ? ' ' + tag('Visit date passed (' + fDay(c.next) + ')', 'warn') : ''}</td><td class="num">${value ? M(value) : '–'}</td><td class="kp-s">${c.planned.length ? 'Next planned ' + e(fDay(c.planned.sort()[0])) : '<span class="muted">Nothing planned</span>'}</td></tr>`).join('')}</tbody></table></div>${miss.length > 15 ? `<p><button class="btn sm" data-kp="missAll">${S.missAll ? 'Show fewer' : 'Show all ' + miss.length}</button></p>` : ''}` : `<p class="muted">Everyone who needs a visit has one planned. 👍</p>`;
-  return `<div class="kp-bar"><span class="muted">Day:</span>${pick}</div>${tiles}
+  return `<h2 class="kp-h">The visit plan</h2><div class="kp-bar"><span class="muted">Day:</span>${pick}</div>${tiles}
     ${card('The plan for ' + fDay(S.day, true), 'Every visit planned in Odoo for this day, with what each salesperson should push there. <b>Red</b> = most urgent, <b>orange</b> = worth checking.', body)}
     ${card('Missing from the plan', `Customers who need a visit (late to reorder, overdue money, close to a slab, or their visit date has passed) but have <b>no visit planned in the next ${KRULES.lookAhead} working days</b>. Biggest money first.`, missBody)}`;
 }
@@ -86,9 +86,9 @@ function weekView() {
   const lead = list.map((p) => { const x = sc.get(p.rep) || z; return `<tr><td><b>${e(p.name)}</b></td><td class="num">${int(x.planned)}</td><td class="num">${int(x.done)}</td><td class="num ${tone(x.soFar ? x.done / x.soFar : null, 0.9, 0.7)}">${pc(x.soFar ? x.done / x.soFar : null)}</td><td class="num ${tone(x.done ? x.proven / x.done : null, 0.95, 0.8)}">${pc(x.done ? x.proven / x.done : null)}</td><td class="num">${int(x.shops.size)}</td><td class="num ${tone(x.done ? x.ordered / x.done : null, 0.5, 0.3)}">${pc(x.done ? x.ordered / x.done : null)}</td></tr>`; }).join('');
   const lag = list.map((p) => { const x = sc.get(p.rep) || z; return `<tr><td><b>${e(p.name)}</b></td><td class="num">${M(x.orders)}</td><td class="num">${M(x.visitAmt)}</td><td class="num">${M(x.inv)}</td><td class="num">${M(x.collected)}</td><td class="num">${int(x.buyers.size)}</td><td class="num">${int(x.newC)}</td></tr>`; }).join('');
   const nav = `<div class="kp-bar"><button class="btn sm" data-kp="week" data-v="${addD(from, -7)}">← Previous week</button><b>${e(fDay(from))} – ${e(fDay(to))}</b>${to < RAW.today ? `<button class="btn sm" data-kp="week" data-v="${addD(from, 7)}">Next week →</button>` : '<span class="muted">this week</span>'}</div>`;
-  return `${nav}${card('Effort (leading: tells you what results are coming)', '<b>Done vs planned</b> counts the days so far. <b>Proven</b> = the visit had a good location and the shop has its page link and phone in Odoo. <b>Ended in an order</b> = the salesperson marked the visit as an order.',
+  return `${nav}${card('Effort this week', '<b>Done vs planned</b> counts the days so far. <b>Proven</b> = the visit had a good location and the shop has its page link and phone in Odoo. <b>Ended in an order</b> = the salesperson marked the visit as an order.',
     `<div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Salesperson</th><th class="num">Visits planned</th><th class="num">Visits done</th><th class="num">Done vs planned</th><th class="num">Proven</th><th class="num">Different shops</th><th class="num">Ended in an order</th></tr></thead><tbody>${lead}</tbody></table></div>`)}
-  ${card('Results (lagging: what the effort produced)', 'Orders = confirmed orders before VAT (online orders left out). Invoiced = posted invoices minus credit notes, before VAT. Collected = cash, bank and cheques received from their customers.',
+  ${card('Results this week', 'Orders = confirmed orders before VAT (online orders left out). Invoiced = posted invoices minus credit notes, before VAT. Collected = cash, bank and cheques received from their customers.',
     `<div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Salesperson</th><th class="num">Orders</th><th class="num">From visits</th><th class="num">Invoiced</th><th class="num">Collected</th><th class="num">Customers who ordered</th><th class="num">New customers</th></tr></thead><tbody>${lag}</tbody></table></div>`)}`;
 }
 
@@ -98,38 +98,69 @@ function monthView() {
   const res = list.map((r) => `<tr><td><b>${e(r.name)}</b>${r.other ? ' <span class="muted kp-s">(not in the plan)</span>' : ''}${r.unmatched ? '<div class="kp-note">No Odoo salesperson matched: pick their Odoo name on the Sales plan page</div>' : ''}</td><td class="num">${r.target ? M(r.target) : '–'}</td><td class="num">${M(r.inv)}</td><td class="num">${pc(r.achieved)}</td><td><span class="kp-tag ${(paceCls[r.pace] || '').replace('kp-', '')}">${e(r.pace || '–')}</span></td><td class="num">${M(r.projected)}</td><td class="num">${r.target ? M(r.perDay) : '–'}</td><td class="num">${M(r.collected)}</td><td class="num ${tone(r.cashRatio, 0.9, 0.7)}">${pc(r.cashRatio)}</td></tr>`).join('');
   const drv = list.map((r) => `<tr><td><b>${e(r.name)}</b></td><td class="num ${tone(r.vPace, 1, 0.8)}">${int(r.proven)}${r.vGoal ? ' / ' + int(r.vGoal) : ''}</td><td class="num ${tone(r.uGoal ? r.buyers / r.uGoal : null, 1, 0.7)}">${int(r.buyers)}${r.uGoal ? ' / ' + r.uGoal : ''}</td><td class="num ${tone(r.coverage, mo.share * 0.9, mo.share * 0.6)}">${pc(r.coverage)}</td><td class="num ${tone(r.pen, 0.5, KRULES.lowPen)}">${pc(r.pen)}</td><td class="num ${tone(r.reorderRate, 0.8 * mo.share, 0.5 * mo.share)}">${pc(r.reorderRate)}</td><td class="num ${r.late ? 'kp-bad' : ''}">${int(r.late)}</td><td class="num">${int(r.close)}</td><td class="num">${int(r.up)}</td><td class="num">${int(r.newC)}${r.newGoal ? ' / ' + r.newGoal : ''}</td></tr>`).join('');
   return `${tiles}
-  ${card('Results (lagging)', `Measured on <b>invoiced before VAT</b>, the same as the Live tracker. <b>Pace</b> compares what is invoiced with how much of the working month has gone (${mo.wdDone} of ${mo.wdAll} days, Fridays off): Ahead, On track, Behind or At risk. <b>Cash vs invoiced</b> adds VAT to invoiced so the two compare fairly.`,
+  ${card('Results', `Measured on <b>invoiced before VAT</b>, the same as the Live tracker. <b>Pace</b> compares what is invoiced with how much of the working month has gone (${mo.wdDone} of ${mo.wdAll} days, Fridays off): Ahead, On track, Behind or At risk. <b>Cash vs invoiced</b> adds VAT to invoiced so the two compare fairly.`,
     `<div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Salesperson</th><th class="num">Target</th><th class="num">Invoiced</th><th class="num">Achieved</th><th>Pace</th><th class="num">Month end at this pace</th><th class="num">Needed a day</th><th class="num">Collected</th><th class="num">Cash vs invoiced</th></tr></thead><tbody>${res}</tbody></table></div>`)}
-  ${card('Drivers (leading: why the results look like this)', `<b>Proven visits</b> against the Sales plan goal. <b>Customers who ordered</b> against the goal of different customers. <b>Class coverage</b>: visits made against what each class needs (A ${RAW.caps.A}, B ${RAW.caps.B}, C ${RAW.caps.C} a month). <b>Our products</b>: average share of our 30 best sellers each active customer carries. <b>Reorder rate</b>: last month's buyers who ordered again this month. <b>Slabs</b>: traders close to the next slab, and traders who moved up a slab against last month.`,
+  ${card('What is driving the results', `<b>Proven visits</b> against the Sales plan goal. <b>Customers who ordered</b> against the goal of different customers. <b>Class coverage</b>: visits made against what each class needs (A ${RAW.caps.A}, B ${RAW.caps.B}, C ${RAW.caps.C} a month). <b>Our products</b>: average share of our 30 best sellers each active customer carries. <b>Reorder rate</b>: last month's buyers who ordered again this month. <b>Slabs</b>: traders close to the next slab, and traders who moved up a slab against last month.`,
     `<div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Salesperson</th><th class="num">Proven visits</th><th class="num">Customers who ordered</th><th class="num">Class coverage</th><th class="num">Our products</th><th class="num">Reorder rate</th><th class="num">Late to reorder</th><th class="num">Close to a slab</th><th class="num">Moved up a slab</th><th class="num">New customers</th></tr></thead><tbody>${drv}</tbody></table></div>`)}`;
 }
 
 function howView() {
   const li = (a) => `<ul class="kp-how">${a.map((x) => `<li>${x}</li>`).join('')}</ul>`;
-  return card('How this page works', 'Everything here comes from Odoo by itself. Nobody needs to type or approve anything.', `
-    <h3 class="rv-h3">Your routine</h3>${li(['<b>Every morning: Plan.</b> Check tomorrow\'s visits and what each salesperson should push. Then look at <b>Missing from the plan</b> and ask for those visits to be added in Odoo.', '<b>Saturday: This week.</b> Effort first (visits done, proven, orders from visits), then results (orders, invoiced, cash).', '<b>Mid-month and month end: This month.</b> Results against target, then the drivers that explain them.'])}
+  return `<div class="kp-howin"><p class="kp-intro">Everything here comes from Odoo by itself. Nobody needs to type or approve anything.</p>
+    <h3 class="rv-h3">Your routine</h3>${li(['<b>Every morning: Today.</b> Check the visits and what each salesperson should push. Then look at <b>Missing from the plan</b> and ask for those visits to be added in Odoo.', '<b>Twice a week: Money.</b> Who owes money and has no visit planned.', '<b>Saturday: Team › This week.</b> Effort first (visits done, proven, orders from visits), then results (orders, invoiced, cash).', '<b>Mid-month and month end: Team › This month</b>, then <b>Monthly review</b> for the sales meeting.'])}
     <h3 class="rv-h3">Where each number comes from</h3>${li(['<b>Visits</b>: the BLESS visits app (planned, in progress, done, with location and outcome). Manager visits are left out.', '<b>Targets, visit goals and slab ladders</b>: your Sales plan page.', '<b>Orders</b>: confirmed sales orders before VAT. Online orders (Shopify, Noon, Amazon) are left out.', '<b>Invoiced</b>: posted invoices minus credit notes, before VAT.', '<b>Collected</b>: money received on customer accounts through bank, cash and cheques.', '<b>Salesperson of a customer</b>: the owner of the customer\'s zone, else whoever took their last order.'])}
-    <h3 class="rv-h3">The rules</h3>${li([`<b>Late to reorder</b>: more than ${KRULES.lateX} × the customer\'s usual gap between orders since the last one. <b>Due now</b>: from ${KRULES.dueX} ×.`, `<b>Close to a slab</b>: a trader needs under ${M(KRULES.closeAbs)} EGP, or under ${KRULES.closePct * 100}% of the next slab, to reach it.`, `<b>Our products</b>: share of our ${KRULES.coreN} best-selling products (by number of customers, last 90 days) the customer bought in the last 90 days. Under ${KRULES.lowPen * 100}% = "carries few of our products". <b>Products to pitch</b> = the best sellers they don\'t buy yet.`, '<b>Should collect</b> this month = what came in + what is still open and falls due by month end.', '<b>Proven visit</b>: done, with a good location (not flagged), at a shop with its page link and phone in Odoo.', 'Numbers refresh with the daily sync at 18:00, or press Refresh numbers.'])}`);
+    <h3 class="rv-h3">The rules</h3>${li([`<b>Late to reorder</b>: more than ${KRULES.lateX} × the customer\'s usual gap between orders since the last one. <b>Due now</b>: from ${KRULES.dueX} ×.`, `<b>Close to a slab</b>: a trader needs under ${M(KRULES.closeAbs)} EGP, or under ${KRULES.closePct * 100}% of the next slab, to reach it.`, `<b>Our products</b>: share of our ${KRULES.coreN} best-selling products (by number of customers, last 90 days) the customer bought in the last 90 days. Under ${KRULES.lowPen * 100}% = "carries few of our products". <b>Products to pitch</b> = the best sellers they don\'t buy yet.`, '<b>Should collect</b> this month = what came in + what is still open and falls due by month end.', '<b>Proven visit</b>: done, with a good location (not flagged), at a shop with its page link and phone in Odoo.', 'Numbers refresh with the daily sync at 18:00, or press Refresh numbers.'])}</div>`;
 }
 
-export function kpiPage(sec) {
-  if (sec.error) return `<div class="empty"><b>Could not build Field KPIs</b><span>${e(sec.error)}</span><button class="btn" data-act="od-refresh">Try again</button></div>`;
+/* Today's headline: the month so far against target, so the plan sits next to the result it serves. */
+function todayStrip() {
+  const C = data(), mo = month(RAW, C), t = mo.team, need = mo.wdAll - mo.wdDone > 0 && t.target ? Math.max(0, t.target - t.inv) / (mo.wdAll - mo.wdDone) : 0;
+  const cls = paceCls[t.pace] === 'kp-bad' ? 'kp-tb' : paceCls[t.pace] === 'kp-warn' ? 'kp-tw' : '';
+  return `<div class="rv-tiles sm">${tile('Invoiced this month', M(t.inv), t.target ? pc(t.achieved) + ' of ' + M(t.target) + ' target' : '', cls)}${tile('Pace', e(t.pace || '–'), `day ${mo.wdDone} of ${mo.wdAll} working days`, cls)}${tile('Needed each working day', M(need), 'to reach the target')}${tile('Overdue money', M(t.overdue), 'owed past the due date', t.overdue ? 'kp-tb' : '')}</div>`;
+}
+
+function moneyView() {
+  const C = data(), rf = repFilter(), mo = month(RAW, C), rows = mo.rows.filter((r) => !r.unmatched && (S.rep === '' || r.rep === +S.rep)), t = mo.team;
+  const tiles = `<div class="rv-tiles sm">${tile('Overdue now', M(t.overdue), 'owed past the due date', t.overdue ? 'kp-tb' : '')}${tile('Should collect this month', M(t.collectGoal), 'collected + still due by month end')}${tile('Collected so far', M(t.collected), t.collectGoal ? pc(t.collected / t.collectGoal) + ' of what should come in' : '')}${tile('Cash vs invoiced', pc(t.cashRatio), 'collected ÷ invoiced with VAT')}</div>`;
+  const per = rows.map((r) => `<tr><td><b>${e(r.name)}</b></td><td class="num ${r.overdue ? 'kp-bad' : ''}">${M(r.overdue)}</td><td class="num">${M(r.collectGoal)}</td><td class="num">${M(r.collected)}</td><td class="num ${tone(r.collectGoal ? r.collected / r.collectGoal : null, mo.share, mo.share * 0.6)}">${pc(r.collectGoal ? r.collected / r.collectGoal : null)}</td><td class="num ${tone(r.cashRatio, 0.9, 0.7)}">${pc(r.cashRatio)}</td></tr>`).join('');
+  const owing = C.filter((c) => (rf === '' || c.rep === rf) && (c.overdue > 0 || c.dueCash > 0)).sort((a, b) => b.overdue - a.overdue || b.dueCash - a.dueCash);
+  const pp = 30, pages = Math.max(1, Math.ceil(owing.length / pp)); if (S.page >= pages) S.page = 0;
+  const list = owing.slice(S.page * pp, S.page * pp + pp).map((c) => { const nx = [...c.planned].sort()[0]; return `<tr><td><b>${e(c.n)}</b><div class="muted kp-s">${[c.cls ? 'Class ' + c.cls : '', c.city].filter(Boolean).map(e).join(' · ')}</div></td><td>${e(repName(c.rep))}</td><td class="num ${c.overdue ? 'kp-bad' : ''}">${c.overdue ? M(c.overdue) : '–'}</td><td class="num">${c.dueCash ? M(c.dueCash) : '–'}</td><td class="num">${c.collected ? M(c.collected) : '–'}</td><td class="num">${M(c.open)}</td><td>${nx ? e(fDay(nx)) : tag('No visit planned', c.overdue ? 'bad' : 'warn')}</td></tr>`; }).join('');
+  return `${tiles}
+  ${card('Each salesperson', '<b>Should collect</b> = what came in this month + what is still open and falls due by month end. <b>Cash vs invoiced</b> adds VAT to invoiced so the two compare fairly.',
+    `<div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Salesperson</th><th class="num">Overdue now</th><th class="num">Should collect</th><th class="num">Collected</th><th class="num">Collected %</th><th class="num">Cash vs invoiced</th></tr></thead><tbody>${per}</tbody></table></div>`)}
+  ${card('Who owes money', 'Biggest overdue first. A customer who owes money with <b>no visit planned</b> is the first one to send someone to.',
+    `<div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Customer</th><th>Salesperson</th><th class="num">Overdue</th><th class="num">Due by month end</th><th class="num">Collected this month</th><th class="num">Owes in total</th><th>Next visit</th></tr></thead><tbody>${list || '<tr><td colspan="7" class="muted">Nobody owes money. 👍</td></tr>'}</tbody></table></div>
+    ${pages > 1 ? `<div class="rv-pager"><button class="btn sm" data-kp="page" data-v="${S.page - 1}" ${S.page ? '' : 'disabled'}>Prev</button><span class="muted">Page ${S.page + 1} of ${pages} · ${owing.length} customers</span><button class="btn sm" data-kp="page" data-v="${S.page + 1}" ${S.page + 1 < pages ? '' : 'disabled'}>Next</button></div>` : ''}`)}`;
+}
+
+const VIEWS = {
+  today: ['Today', 'Who is visiting whom today, and what to push at each customer. Check it before the team goes out.'],
+  team: ['Team', 'How each salesperson is doing: effort first (visits), then results (sales and cash).'],
+  cust: ['Customers', 'Every customer: who should reorder, who is close to the next slab, and which products to pitch.'],
+  money: ['Money', 'Who owes money, what should come in this month, and what has come in.'],
+};
+/** view: today | team | cust | money (one per Commercial tab). */
+export function kpiPage(sec, view) {
+  if (sec.error) return `<div class="empty"><b>Could not read the numbers from Odoo</b><span>${e(sec.error)}</span><button class="btn" data-act="od-refresh">Try again</button></div>`;
   RAW = sec.raw; if (!RAW) return '<div class="empty"><b>Nothing to show</b></div>';
+  const v = VIEWS[view] ? view : 'today'; if (S.lastView !== v) { S.page = 0; S.lastView = v; }
   const people = (RAW.people || []).filter((p) => p.rep >= 0);
   const reps = seg('rep', S.rep, [['', 'Everyone'], ...people.map((p) => [String(p.rep), p.name])]);
-  const views = seg('view', S.view, [['plan', 'Plan'], ['cust', 'Customers'], ['week', 'This week'], ['month', 'This month'], ['how', 'How it works']]);
-  const body = S.view === 'cust' ? custView() : S.view === 'week' ? weekView() : S.view === 'month' ? monthView() : S.view === 'how' ? howView() : planView();
-  return `<div class="rvw kpw"><div class="head"><div><h1>Field KPIs</h1><p>Your team's plan and results, straight from Odoo. Only you can see this page.</p></div></div>
-    <div class="kp-top">${views}</div><div class="kp-bar"><span class="muted">Salesperson:</span>${reps}</div>
-    ${(sec.notes || []).map((n) => `<p class="rv-warn">${e(n)}</p>`).join('')}${body}</div>`;
+  const teamSeg = v === 'team' ? seg('tp', S.tp, [['month', 'This month'], ['week', 'This week']]) : '';
+  const body = v === 'cust' ? custView() : v === 'money' ? moneyView() : v === 'team' ? (S.tp === 'week' ? weekView() : monthView()) : todayStrip() + planView();
+  return `<div class="rvw kpw"><p class="kp-lead">${e(VIEWS[v][1])}</p>
+    <div class="kp-bar">${teamSeg}<span class="muted">Salesperson:</span>${reps}</div>
+    ${(sec.notes || []).map((n) => `<p class="rv-warn">${e(n)}</p>`).join('')}${body}
+    <details class="kp-howbox"><summary>How these numbers work</summary>${howView()}</details></div>`;
 }
 
 document.addEventListener('click', (ev) => {
   const b = ev.target.closest && ev.target.closest('[data-kp]'); if (!b || !RAW || !document.querySelector('.kpw')) return;
   const a = b.dataset.kp, v = b.dataset.v;
-  if (a === 'view') { S.view = v; H.rerender(); window.scrollTo(0, 0); return; }
   if (a === 'rep') { S.rep = v; S.page = 0; }
   else if (a === 'day') S.day = v;
+  else if (a === 'tp') S.tp = v;
   else if (a === 'week') S.week = v;
   else if (a === 'cf') { S.cf = v; S.page = 0; }
   else if (a === 'page') S.page = +v;
