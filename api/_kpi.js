@@ -58,7 +58,7 @@ export function compactKpi({ today, policy, orders, lines, invoices, open, pays,
     const o = owe.get(id) || { open: 0, overdue: 0, dueMonth: 0 };
     cIdx.set(id, custs.length);
     custs.push({
-      n: p.display_name || 'Customer ' + id, city: p.city || '', zone: nm(p.bless_zone_id), cls: p.bless_class ? String(p.bless_class).toUpperCase() : '', cat: cat(p), rep: rep(owner),
+      id, n: p.display_name || 'Customer ' + id, city: p.city || '', zone: nm(p.bless_zone_id), cls: p.bless_class ? String(p.bless_class).toUpperCase() : '', cat: cat(p), rep: rep(owner),
       next: p.bless_next_visit || '', proven: !!String(p.website || '').trim() && !!String(p.phone || p.mobile || p.bless_phone2 || '').trim(),
       last: c ? c.last : '', gap: gaps.length >= 2 ? Math.round(median(gaps)) : null, avg3: r0(c ? c.m3 : 0),
       skus: c ? [...c.skus].map(prod) : [], open: r0(o.open), overdue: r0(o.overdue), dueMonth: r0(o.dueMonth),
@@ -74,7 +74,7 @@ export function compactKpi({ today, policy, orders, lines, invoices, open, pays,
     orders: orders.filter((o) => o.day >= pmStart && ci(o.partner) >= 0).map((o) => [o.day, rep(o.rep), ci(o.partner), r0(o.net), r0(o.gross)]),
     inv: invoices.filter((i) => ci(i.partner) >= 0 || i.rep).map((i) => [i.day, rep(i.rep), ci(i.partner), r0(i.net)]),
     pay: pays.filter((p) => ci(p.partner) >= 0).map((p) => [p.day, ci(p.partner), r0(p.amount)]),
-    visits: visits.filter((v) => ci(v.partner) >= 0).map((v) => [v.day, rep(v.rep), ci(v.partner), v.state === 'done' ? 2 : v.state === 'in_progress' ? 1 : 0, v.order ? 1 : 0, r0(v.amount), v.loc ? 1 : 0]),
+    visits: visits.filter((v) => ci(v.partner) >= 0).map((v) => [v.day, rep(v.rep), ci(v.partner), v.state === 'done' ? 2 : v.state === 'in_progress' ? 1 : 0, v.order ? 1 : 0, r0(v.amount), v.loc ? 1 : 0, v.id || 0]),
   };
 }
 
@@ -121,7 +121,7 @@ export async function buildKpi(cfg) {
   try {
     visits = (await sr(cfg, 'bless.visit', [['date', '>=', addD(mStart, -1) + ' 00:00:00'], ['date', '<=', addD(T, 14) + ' 23:59:59'], ['state', '!=', 'cancelled']], ['user_id', 'partner_id', 'date', 'state', 'outcome', 'order_amount', 'latitude', 'longitude', 'flagged', 'gps_suspicious', 'kind'], { app: 'BLESS visits', limit: 30000 }))
       .filter((v) => v.kind !== 'manager')
-      .map((v) => ({ rep: nm(v.user_id), partner: nid(v.partner_id), day: cairoDay(v.date), state: v.state, order: v.outcome === 'order', amount: n0(v.order_amount), loc: !!(v.latitude || v.longitude) && !v.flagged && !v.gps_suspicious }))
+      .map((v) => ({ id: v.id, rep: nm(v.user_id), partner: nid(v.partner_id), day: cairoDay(v.date), state: v.state, order: v.outcome === 'order', amount: n0(v.order_amount), loc: !!(v.latitude || v.longitude) && !v.flagged && !v.gps_suspicious }))
       .filter((v) => v.day >= mStart && v.partner);
   } catch (e) { notes.push('Visits could not be read from Odoo (BLESS visits app): the plan and visit figures are empty.'); }
 
@@ -140,6 +140,51 @@ export async function buildKpi(cfg) {
 
   const raw = compactKpi({ today: T, policy, orders, lines, invoices, open, pays, visits, partners, zones, caps, firstBefore });
   return { raw, notes, planFrom: ld.from || '' };
+}
+
+/* ---------- one customer (and one visit), read when the Super Admin opens it ---------- */
+const VNOTES = ['note', 'notes', 'comment', 'comments', 'description', 'feedback', 'remarks', 'summary'];
+export async function kpiDetail(cfg, pid, vid) {
+  const T = fmtDay.format(new Date()), y1 = addD(T, -365);
+  const pf = await fieldsOf(cfg, 'res.partner').catch(() => new Set());
+  const pfields = ['display_name', 'city', 'street', ...['phone', 'mobile', 'bless_phone2', 'website', 'bless_zone_id', 'bless_class', 'bless_outlet_type', 'bless_discount_category', 'bless_next_visit', 'partner_latitude', 'partner_longitude', 'user_id'].filter((f) => pf && pf.has(f))];
+  const vf = ['user_id', 'date', 'date_end', 'duration_min', 'state', 'outcome', 'reason_id', 'order_id', 'order_amount', 'collection_amount', 'met_role', 'distance_m', 'flagged', 'gps_suspicious', 'plan_source', 'kind', 'latitude', 'longitude', 'oos_product_ids', ...VNOTES];
+  const [part, visit, orders, invoices, visits, lines] = await Promise.all([
+    safe(call(cfg, 'res.partner', 'read', [[pid], pfields])),
+    vid ? safe(sr(cfg, 'bless.visit', [['id', '=', vid]], vf, { limit: 1 })) : [],
+    safe(sr(cfg, 'sale.order', [['partner_id', '=', pid], ['state', 'in', ['sale', 'done']]], ['name', 'date_order', 'amount_untaxed', 'amount_total', 'user_id', 'invoice_status'], { limit: 8, order: 'date_order desc' })),
+    safe(sr(cfg, 'account.move', [['partner_id', '=', pid], ['move_type', '=', 'out_invoice'], ['state', '=', 'posted'], ['payment_state', 'in', ['not_paid', 'partial']]], ['name', 'invoice_date', 'invoice_date_due', 'amount_total', 'amount_residual'], { limit: 50, order: 'invoice_date_due asc' })),
+    safe(sr(cfg, 'bless.visit', [['partner_id', '=', pid], ['state', '!=', 'cancelled']], ['user_id', 'date', 'state', 'outcome', 'order_amount', 'collection_amount', 'reason_id', 'duration_min', 'kind'], { limit: 10, order: 'date desc' })),
+    safe(sr(cfg, 'sale.order.line', [['order_id.partner_id', '=', pid], ['order_id.state', 'in', ['sale', 'done']], ['order_id.date_order', '>=', y1 + ' 00:00:00'], ['price_subtotal', '>', 0]], ['product_id', 'product_uom_qty', 'price_subtotal'], { limit: 5000 })),
+  ]);
+  const p = part[0] || {}, v = visit[0] || null;
+  const clean = (n) => String(n || '').replace(/^\s*\[[^\]]*\]\s*/, '').trim();
+  const top = new Map(); for (const l of lines) { const k = clean(nm(l.product_id)); const t = top.get(k) || { qty: 0, amt: 0 }; t.qty += n0(l.product_uom_qty); t.amt += n0(l.price_subtotal); top.set(k, t); }
+  // the last order's products, shown when this visit has no order of its own
+  const lastLines = orders[0] ? await safe(sr(cfg, 'sale.order.line', [['order_id', '=', orders[0].id], ['product_uom_qty', '>', 0]], ['product_id', 'product_uom_qty', 'price_subtotal'], { limit: 200 })) : [];
+  let vis = null;
+  if (v) {
+    const oid = nid(v.order_id);
+    const [ol, oos] = await Promise.all([
+      oid ? safe(sr(cfg, 'sale.order.line', [['order_id', '=', oid], ['product_uom_qty', '>', 0]], ['product_id', 'product_uom_qty', 'price_subtotal'], { limit: 200 })) : [],
+      Array.isArray(v.oos_product_ids) && v.oos_product_ids.length ? safe(call(cfg, 'product.product', 'read', [v.oos_product_ids.slice(0, 60), ['display_name']])) : [],
+    ]);
+    vis = {
+      rep: nm(v.user_id), start: v.date || '', end: v.date_end || '', mins: n0(v.duration_min) || null, state: v.state || '', outcome: v.outcome || '', reason: nm(v.reason_id), order: nm(v.order_id), amount: r0(v.order_amount), collected: r0(v.collection_amount), met: v.met_role || '', distance: v.distance_m === undefined || v.distance_m === false ? null : r0(v.distance_m), flagged: !!v.flagged || !!v.gps_suspicious, source: v.plan_source || '',
+      lat: v.latitude || null, lng: v.longitude || null, note: VNOTES.map((f) => v[f]).filter((x) => typeof x === 'string' && x.trim()).join('\n').replace(/<[^>]+>/g, ' ').trim(),
+      lines: ol.map((l) => ({ p: clean(nm(l.product_id)), q: n0(l.product_uom_qty), a: r0(l.price_subtotal) })), oos: oos.map((x) => clean(x.display_name)),
+    };
+  }
+  return {
+    customer: { name: p.display_name || '', street: p.street || '', city: p.city || '', zone: nm(p.bless_zone_id), cls: p.bless_class ? String(p.bless_class).toUpperCase() : '', type: p.bless_outlet_type || '', phone: p.phone || p.mobile || p.bless_phone2 || '', website: p.website || '', next: p.bless_next_visit || '', lat: p.partner_latitude || null, lng: p.partner_longitude || null, owner: nm(p.user_id) },
+    visit: vis,
+    orders: orders.map((o) => ({ name: o.name, day: cairoDay(o.date_order), net: r0(o.amount_untaxed), rep: nm(o.user_id), inv: o.invoice_status || '' })),
+    invoices: invoices.map((i) => ({ name: i.name, day: i.invoice_date || '', due: i.invoice_date_due || '', total: r0(i.amount_total), left: r0(i.amount_residual), late: !!i.invoice_date_due && i.invoice_date_due < T })),
+    visits: visits.filter((x) => x.kind !== 'manager').map((x) => ({ day: cairoDay(x.date), rep: nm(x.user_id), state: x.state, outcome: x.outcome || '', amount: r0(x.order_amount), collected: r0(x.collection_amount), reason: nm(x.reason_id), mins: n0(x.duration_min) || null })),
+    lastLines: lastLines.map((l) => ({ p: clean(nm(l.product_id)), q: n0(l.product_uom_qty), a: r0(l.price_subtotal) })),
+    top: [...top.entries()].sort((a, b) => b[1].amt - a[1].amt).slice(0, 10).map(([k, t]) => ({ p: k, q: Math.round(t.qty), a: r0(t.amt) })),
+    today: T,
+  };
 }
 
 export function kpiSections(cfg, ctx, { section }) {
