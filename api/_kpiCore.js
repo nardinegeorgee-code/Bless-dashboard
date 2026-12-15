@@ -95,14 +95,14 @@ const repOk = (rep, r) => rep === null || rep === undefined || rep === '' || r =
 /** The plan of one day: every visit planned in Odoo, with the customer's situation and what to push. */
 export function planOf(raw, C, day, rep) {
   const rows = [];
-  for (const [d, r, ci, st, ord, amt] of raw.visits) {
+  for (const [d, r, ci, st, ord, amt, , vid] of raw.visits) {
     if (d !== day || !repOk(rep, r)) continue;
     const c = C[ci]; if (!c) continue;
     const warn = [];
     if (c.cap && c.done >= c.cap && st !== 2) warn.push('Already visited ' + c.done + ' times this month (class ' + c.cls + ' needs ' + c.cap + ')');
     if (!c.why.length && st !== 2) warn.push('Nothing urgent here: is this the best use of the visit?');
     if (!c.proven) warn.push('Shop page link or phone missing in Odoo: the visit will not count as proven');
-    rows.push({ rep: r, c, st, ord: !!ord, amt, warn });
+    rows.push({ rep: r, c, st, ord: !!ord, amt, warn, vid });
   }
   rows.sort((a, b) => a.rep - b.rep || (b.c.why[0] ? 1 : 0) - (a.c.why[0] ? 1 : 0) || n0(b.c.overdue) + n0(b.c.avg3) - (n0(a.c.overdue) + n0(a.c.avg3)));
   return rows;

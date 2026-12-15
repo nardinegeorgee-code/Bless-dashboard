@@ -46,7 +46,7 @@ function planView() {
     const groups = new Map(); for (const r of rows) { if (!groups.has(r.rep)) groups.set(r.rep, []); groups.get(r.rep).push(r); }
     body = [...groups.entries()].map(([rep, list]) => `<h3 class="kp-who">${e(repName(rep))} <span class="muted">· ${list.length} visit${list.length > 1 ? 's' : ''}</span></h3><div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Customer</th><th>What to push</th><th>Reorder</th><th>Slab</th><th class="num">Overdue</th><th>Products to pitch</th><th class="num">Visits this month</th></tr></thead><tbody>${list.map((r) => {
       const c = r.c, st = r.st === 2 ? tag(r.ord ? 'Done · order ' + M(r.amt) : 'Done · no order', r.ord ? 'ok' : '') : r.st === 1 ? tag('On the visit now', 'info') : '';
-      return `<tr><td><b>${e(c.n)}</b><div class="muted kp-s">${[c.cls ? 'Class ' + c.cls : '', c.city].filter(Boolean).map(e).join(' · ')}</div>${st}${r.warn.map((w) => `<div class="kp-note">${e(w)}</div>`).join('')}</td>
+      return `<tr class="kp-row" data-kp="open" data-v="${c.i}|${r.vid || 0}" title="Open the details"><td><b>${e(c.n)}</b><div class="muted kp-s">${[c.cls ? 'Class ' + c.cls : '', c.city].filter(Boolean).map(e).join(' · ')}</div>${st}${r.warn.map((w) => /proven/.test(w) ? `<div class="kp-note" title="${e(w)}">Won't count as proven (link or phone missing)</div>` : `<div class="kp-note">${e(w)}</div>`).join('')}</td>
         <td>${c.why.length ? c.why.map((w) => tag(w.t, whyCls[w.k])).join(' ') : '<span class="muted">Keep in touch</span>'}</td>
         <td>${reorderTag(c)}<div class="muted kp-s">${c.since !== null ? (c.since === 1 ? '1 day' : c.since + ' days') + ' since last order' : 'never ordered'}${c.gap ? ' · usually every ' + c.gap : ''}</div></td>
         <td>${slabTxt(c)}</td><td class="num ${c.overdue ? 'kp-bad' : ''}">${c.overdue ? M(c.overdue) : '–'}</td>
@@ -55,7 +55,7 @@ function planView() {
     }).join('')}</tbody></table></div>`).join('');
   }
   const miss = missing(RAW, C, repFilter()), shown = S.missAll ? miss : miss.slice(0, 15);
-  const missBody = miss.length ? `<div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Customer</th><th>Salesperson</th><th>Why they need a visit</th><th class="num">Money at stake</th><th>Last visit plan</th></tr></thead><tbody>${shown.map(({ c, value }) => `<tr><td><b>${e(c.n)}</b><div class="muted kp-s">${[c.cls ? 'Class ' + c.cls : '', c.city].filter(Boolean).map(e).join(' · ')}</div></td><td>${e(repName(c.rep))}</td><td>${c.why.map((w) => tag(w.t, whyCls[w.k])).join(' ')}${c.nextLate ? ' ' + tag('Visit date passed (' + fDay(c.next) + ')', 'warn') : ''}</td><td class="num">${value ? M(value) : '–'}</td><td class="kp-s">${c.planned.length ? 'Next planned ' + e(fDay(c.planned.sort()[0])) : '<span class="muted">Nothing planned</span>'}</td></tr>`).join('')}</tbody></table></div>${miss.length > 15 ? `<p><button class="btn sm" data-kp="missAll">${S.missAll ? 'Show fewer' : 'Show all ' + miss.length}</button></p>` : ''}` : `<p class="muted">Everyone who needs a visit has one planned. 👍</p>`;
+  const missBody = miss.length ? `<div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Customer</th><th>Salesperson</th><th>Why they need a visit</th><th class="num">Money at stake</th><th>Last visit plan</th></tr></thead><tbody>${shown.map(({ c, value }) => `<tr class="kp-row" data-kp="open" data-v="${c.i}|0"><td><b>${e(c.n)}</b><div class="muted kp-s">${[c.cls ? 'Class ' + c.cls : '', c.city].filter(Boolean).map(e).join(' · ')}</div></td><td>${e(repName(c.rep))}</td><td>${c.why.map((w) => tag(w.t, whyCls[w.k])).join(' ')}${c.nextLate ? ' ' + tag('Visit date passed (' + fDay(c.next) + ')', 'warn') : ''}</td><td class="num">${value ? M(value) : '–'}</td><td class="kp-s">${c.planned.length ? 'Next planned ' + e(fDay(c.planned.sort()[0])) : '<span class="muted">Nothing planned</span>'}</td></tr>`).join('')}</tbody></table></div>${miss.length > 15 ? `<p><button class="btn sm" data-kp="missAll">${S.missAll ? 'Show fewer' : 'Show all ' + miss.length}</button></p>` : ''}` : `<p class="muted">Everyone who needs a visit has one planned. 👍</p>`;
   return `<h2 class="kp-h">The visit plan</h2><div class="kp-bar"><span class="muted">Day:</span>${pick}</div>${tiles}
     ${card('The plan for ' + fDay(S.day, true), 'Every visit planned in Odoo for this day, with what each salesperson should push there. <b>Red</b> = most urgent, <b>orange</b> = worth checking.', body)}
     ${card('Missing from the plan', `Customers who need a visit (late to reorder, overdue money, close to a slab, or their visit date has passed) but have <b>no visit planned in the next ${KRULES.lookAhead} working days</b>. Biggest money first.`, missBody)}`;
@@ -68,7 +68,7 @@ function custView() {
   const list = C.filter((c) => (rf === '' || c.rep === rf) && ok(c) && (!q || c.n.toLowerCase().includes(q) || (c.city || '').toLowerCase().includes(q)))
     .sort((a, b) => (b.overdue + b.avg3 + b.netM) - (a.overdue + a.avg3 + a.netM));
   const per = 50, pages = Math.max(1, Math.ceil(list.length / per)); if (S.page >= pages) S.page = 0;
-  const rows = list.slice(S.page * per, S.page * per + per).map((c) => `<tr><td><b>${e(c.n)}</b><div class="muted kp-s">${[c.cls ? 'Class ' + c.cls : '', c.city].filter(Boolean).map(e).join(' · ')}</div></td><td>${e(repName(c.rep))}</td><td>${reorderTag(c)}<div class="muted kp-s">${c.since !== null ? c.since + ' days' : ''}${c.gap ? ' · usual ' + c.gap : ''}</div></td><td class="num">${c.netM ? M(c.netM) : '–'}</td><td>${slabTxt(c)}</td><td class="num ${tone(c.pen, 0.5, KRULES.lowPen)}">${pc(c.pen)}</td><td class="num ${c.overdue ? 'kp-bad' : ''}">${c.overdue ? M(c.overdue) : '–'}</td><td class="num">${c.collectGoal ? M(c.collected) + ' / ' + M(c.collectGoal) : '–'}</td><td class="num">${c.done}${c.cap ? ' / ' + c.cap : ''}</td><td>${e(c.focus)}</td></tr>`).join('');
+  const rows = list.slice(S.page * per, S.page * per + per).map((c) => `<tr class="kp-row" data-kp="open" data-v="${c.i}|0"><td><b>${e(c.n)}</b><div class="muted kp-s">${[c.cls ? 'Class ' + c.cls : '', c.city].filter(Boolean).map(e).join(' · ')}</div></td><td>${e(repName(c.rep))}</td><td>${reorderTag(c)}<div class="muted kp-s">${c.since !== null ? c.since + ' days' : ''}${c.gap ? ' · usual ' + c.gap : ''}</div></td><td class="num">${c.netM ? M(c.netM) : '–'}</td><td>${slabTxt(c)}</td><td class="num ${tone(c.pen, 0.5, KRULES.lowPen)}">${pc(c.pen)}</td><td class="num ${c.overdue ? 'kp-bad' : ''}">${c.overdue ? M(c.overdue) : '–'}</td><td class="num">${c.collectGoal ? M(c.collected) + ' / ' + M(c.collectGoal) : '–'}</td><td class="num">${c.done}${c.cap ? ' / ' + c.cap : ''}</td><td>${e(c.focus)}</td></tr>`).join('');
   const counts = Object.fromEntries(CF.map(([k]) => [k, 0])); for (const c of C) if (rf === '' || c.rep === rf) { counts.all++; if (c.reorder === 'Late') counts.late++; if (c.reorder === 'Due') counts.due++; if (c.overdue > 0) counts.cash++; if (c.slab && c.slab.close && c.slab.gap > 0) counts.slab++; if (c.why.some((w) => w.k === 'range')) counts.range++; if (c.reorder === 'Never ordered') counts.never++; }
   return `<div class="kp-bar">${seg('cf', S.cf, CF.map(([k, l]) => [k, `${l} (${counts[k]})`]))}<input class="input kp-q" type="search" placeholder="Search a customer or city" value="${e(S.q)}" data-kpi="q"></div>
   ${card('Customers this month', 'One line per customer. <b>Slab</b>: where a trader is this month and how much more they must buy (with VAT, before discount) to reach the next one. <b>Our products</b>: how many of our 30 best-selling products they bought in the last 90 days. <b>Collected / should collect</b>: cash received this month against what was due by month end.',
@@ -125,13 +125,76 @@ function moneyView() {
   const per = rows.map((r) => `<tr><td><b>${e(r.name)}</b></td><td class="num ${r.overdue ? 'kp-bad' : ''}">${M(r.overdue)}</td><td class="num">${M(r.collectGoal)}</td><td class="num">${M(r.collected)}</td><td class="num ${tone(r.collectGoal ? r.collected / r.collectGoal : null, mo.share, mo.share * 0.6)}">${pc(r.collectGoal ? r.collected / r.collectGoal : null)}</td><td class="num ${tone(r.cashRatio, 0.9, 0.7)}">${pc(r.cashRatio)}</td></tr>`).join('');
   const owing = C.filter((c) => (rf === '' || c.rep === rf) && (c.overdue > 0 || c.dueCash > 0)).sort((a, b) => b.overdue - a.overdue || b.dueCash - a.dueCash);
   const pp = 30, pages = Math.max(1, Math.ceil(owing.length / pp)); if (S.page >= pages) S.page = 0;
-  const list = owing.slice(S.page * pp, S.page * pp + pp).map((c) => { const nx = [...c.planned].sort()[0]; return `<tr><td><b>${e(c.n)}</b><div class="muted kp-s">${[c.cls ? 'Class ' + c.cls : '', c.city].filter(Boolean).map(e).join(' · ')}</div></td><td>${e(repName(c.rep))}</td><td class="num ${c.overdue ? 'kp-bad' : ''}">${c.overdue ? M(c.overdue) : '–'}</td><td class="num">${c.dueCash ? M(c.dueCash) : '–'}</td><td class="num">${c.collected ? M(c.collected) : '–'}</td><td class="num">${M(c.open)}</td><td>${nx ? e(fDay(nx)) : tag('No visit planned', c.overdue ? 'bad' : 'warn')}</td></tr>`; }).join('');
+  const list = owing.slice(S.page * pp, S.page * pp + pp).map((c) => { const nx = [...c.planned].sort()[0]; return `<tr class="kp-row" data-kp="open" data-v="${c.i}|0"><td><b>${e(c.n)}</b><div class="muted kp-s">${[c.cls ? 'Class ' + c.cls : '', c.city].filter(Boolean).map(e).join(' · ')}</div></td><td>${e(repName(c.rep))}</td><td class="num ${c.overdue ? 'kp-bad' : ''}">${c.overdue ? M(c.overdue) : '–'}</td><td class="num">${c.dueCash ? M(c.dueCash) : '–'}</td><td class="num">${c.collected ? M(c.collected) : '–'}</td><td class="num">${M(c.open)}</td><td>${nx ? e(fDay(nx)) : tag('No visit planned', c.overdue ? 'bad' : 'warn')}</td></tr>`; }).join('');
   return `${tiles}
   ${card('Each salesperson', '<b>Should collect</b> = what came in this month + what is still open and falls due by month end. <b>Cash vs invoiced</b> adds VAT to invoiced so the two compare fairly.',
     `<div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Salesperson</th><th class="num">Overdue now</th><th class="num">Should collect</th><th class="num">Collected</th><th class="num">Collected %</th><th class="num">Cash vs invoiced</th></tr></thead><tbody>${per}</tbody></table></div>`)}
   ${card('Who owes money', 'Biggest overdue first. A customer who owes money with <b>no visit planned</b> is the first one to send someone to.',
     `<div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Customer</th><th>Salesperson</th><th class="num">Overdue</th><th class="num">Due by month end</th><th class="num">Collected this month</th><th class="num">Owes in total</th><th>Next visit</th></tr></thead><tbody>${list || '<tr><td colspan="7" class="muted">Nobody owes money. 👍</td></tr>'}</tbody></table></div>
     ${pages > 1 ? `<div class="rv-pager"><button class="btn sm" data-kp="page" data-v="${S.page - 1}" ${S.page ? '' : 'disabled'}>Prev</button><span class="muted">Page ${S.page + 1} of ${pages} · ${owing.length} customers</span><button class="btn sm" data-kp="page" data-v="${S.page + 1}" ${S.page + 1 < pages ? '' : 'disabled'}>Next</button></div>` : ''}`)}`;
+}
+
+/* ---------- details of one visit / customer (opens on click) ---------- */
+const DET = new Map(); // `${customerId}|${visitId}` -> { loading, data, err }
+const hhmm = (utc) => { if (!utc) return ''; const t = Date.parse(String(utc).replace(' ', 'T') + 'Z'); return isFinite(t) ? new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' }) : ''; };
+const OUT = { order: 'Ordered', no_order: 'No order', collection: 'Collection only', closed: 'Shop closed' };
+const outTxt = (o) => OUT[o] || (o ? String(o).replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase()) : '');
+const ST = { planned: 'Planned', in_progress: 'On the visit now', done: 'Done' };
+function loadDet(c, vid) {
+  const key = c.id + '|' + vid; if (DET.has(key)) return;
+  DET.set(key, { loading: true });
+  fetch('/api/odoo?tab=fkpi&kvc=' + encodeURIComponent(c.id) + '&kvv=' + encodeURIComponent(vid), { credentials: 'same-origin' })
+    .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Could not read Odoo.'); DET.set(key, { data: j }); })
+    .catch((er) => DET.set(key, { err: er.message || 'Could not read Odoo.' }))
+    .finally(() => { if (S.open) H.rerender(); });
+}
+const lineTable = (lines) => `<table class="dt kp-t kp-mini"><thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Amount</th></tr></thead><tbody>${lines.map((l) => `<tr><td>${e(l.p)}</td><td class="num">${int(l.q)}</td><td class="num">${M(l.a)}</td></tr>`).join('')}<tr class="kp-tot"><td>Total before VAT</td><td class="num">${int(lines.reduce((a, l) => a + l.q, 0))}</td><td class="num">${M(lines.reduce((a, l) => a + l.a, 0))}</td></tr></tbody></table>`;
+
+/** The problems to push at this customer, each in plain words with its numbers and what to do. */
+function problems(c, d) {
+  const out = [], late = d ? d.invoices.filter((i) => i.late) : [];
+  if (c.overdue > 0) out.push(['bad', `Owes ${M(c.overdue)} EGP past the due date`, (late.length ? late.slice(0, 4).map((i) => `${i.name}: ${M(i.left)} due ${fDay(i.due)}`).join(' · ') + '. ' : '') + 'Collect it before taking a new order.']);
+  if (c.reorder === 'Late' || c.reorder === 'Due') out.push([c.reorder === 'Late' ? 'bad' : 'warn', c.reorder === 'Late' ? 'Late to reorder' : 'Reorder is due now', `Usually orders every ${c.gap} days; the last order was ${c.since} days ago (${fDay(c.last)}).${c.avg3 ? ' A normal month for them is about ' + M(c.avg3) + ' EGP.' : ''} Take the reorder on this visit.`]);
+  if (c.slab && c.slab.next !== null && c.slab.gap > 0) out.push([c.slab.close ? 'good' : '', c.slab.close ? 'Close to the next slab' : 'Next slab', `Bought ${M(c.grossM)} EGP this month (with VAT, before discount). ${M(c.slab.gap)} more reaches ${slabName(c.slab.next)}${c.slab.bonusNext !== null ? ' (bonus ' + c.slab.bonusNow + '% → ' + c.slab.bonusNext + '%)' : ''}. ${c.slab.close ? 'Push one more order this month to get there.' : ''}`]);
+  if (c.pen !== null && c.skus && c.skus.length) { const pitch = prodNames(c.pitch); if (c.pen < KRULES.lowPen || pitch.length) out.push([c.pen < KRULES.lowPen ? 'info' : '', c.pen < KRULES.lowPen ? 'Carries few of our products' : 'Products to add', `Buys ${Math.round(c.pen * (RAW.core || []).length)} of our ${(RAW.core || []).length} best sellers.${pitch.length ? ' Pitch: ' + pitch.join(', ') + '.' : ''}`]); }
+  if (c.reorder === 'Never ordered') out.push(['info', 'No order yet', `Aim for a first order${prodNames(c.pitch).length ? ' with a starter: ' + prodNames(c.pitch).slice(0, 2).join(', ') : ''}.`]);
+  if (c.dueCash > 0 && !(c.overdue > 0)) out.push(['warn', `${M(c.dueCash)} EGP falls due this month`, 'Remind them so it is paid on time.']);
+  if (c.cap && c.done >= c.cap) out.push(['', 'Visited enough this month', `${c.done} visits; class ${c.cls} needs ${c.cap} a month.`]);
+  if (!c.proven) out.push(['warn', "The visit won't count as proven", "The shop's page link or phone is missing in Odoo. Add them on the customer in Odoo."]);
+  return out;
+}
+
+function drawer() {
+  const [ci, vid] = String(S.open || '').split('|').map(Number), c = data()[ci]; if (!c) return '';
+  loadDet(c, vid || 0); const st = DET.get(c.id + '|' + (vid || 0)) || {}, d = st.data;
+  const cu = d ? d.customer : {}, v = d ? d.visit : null;
+  const probs = problems(c, d);
+  const head = `<div class="kp-dh"><div><h2>${e(c.n)}</h2><p class="muted">${[c.cls ? 'Class ' + c.cls : '', c.city, c.zone, repName(c.rep)].filter(Boolean).map(e).join(' · ')}</p>
+    <p class="kp-dact">${cu.phone ? `<a class="btn sm" href="tel:${e(cu.phone)}">Call ${e(cu.phone)}</a>` : ''}${cu.lat && cu.lng ? `<a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${cu.lat},${cu.lng}">Map</a>` : ''}${cu.website ? `<a class="btn sm" target="_blank" rel="noopener" href="${e(/^https?:/i.test(cu.website) ? cu.website : 'https://' + cu.website)}">Shop page</a>` : ''}</p></div>
+    <button class="btn sm" data-kp="close" aria-label="Close">✕</button></div>`;
+  const probHTML = `<h3 class="rv-h3">Problems to push</h3>${probs.length ? probs.map(([k, t, x]) => `<div class="kp-prob ${k}"><b>${e(t)}</b><span>${e(x)}</span></div>`).join('') : '<p class="muted">Nothing urgent here. Keep in touch.</p>'}`;
+  let order = '';
+  if (st.loading) order = '<p class="muted">Reading the order from Odoo…</p>';
+  else if (st.err) order = `<p class="rv-warn">${e(st.err)}</p>`;
+  else if (d) {
+    if (v && v.lines && v.lines.length) order = `<p class="muted">${e(v.order || '')} · taken on this visit</p>${lineTable(v.lines)}`;
+    else if (v && v.state === 'done') order = `<p><b>No order on this visit.</b>${v.reason ? ' Reason given: ' + e(v.reason) + '.' : ''}</p>`;
+    else if (v) order = '<p class="muted">No order yet on this visit.</p>';
+    const lo = d.orders[0];
+    if (lo && d.lastLines && d.lastLines.length && !(v && v.lines && v.lines.length)) order += `<p class="muted">Last order: ${e(lo.name)} on ${e(fDay(lo.day))} by ${e(lo.rep)}</p>${lineTable(d.lastLines)}`;
+    if (!order) order = '<p class="muted">No orders in Odoo yet.</p>';
+  }
+  const visHTML = v ? `<h3 class="rv-h3">This visit</h3><div class="kp-kv">${[
+    ['Status', ST[v.state] || v.state], ['Salesperson', v.rep], ['Time', [hhmm(v.start), hhmm(v.end)].filter(Boolean).join(' – ')], ['Time on site', v.mins ? Math.round(v.mins) + ' min' : ''],
+    ['Outcome', outTxt(v.outcome) + (v.amount ? ' · ' + M(v.amount) + ' EGP' : '')], ['Cash collected', v.collected ? M(v.collected) + ' EGP' : ''], ['Met', v.met ? String(v.met).replace(/_/g, ' ') : ''],
+    ['Location', v.flagged ? '⚠ Flagged as suspicious' : v.distance !== null ? v.distance + ' m from the shop' : ''],
+  ].filter((x) => x[1]).map(([k, x]) => `<span>${e(k)}</span><b>${e(x)}</b>`).join('')}</div>
+    ${v.oos && v.oos.length ? `<p><b>Out of stock at the shop:</b> ${v.oos.map(e).join(', ')}</p>` : ''}${v.note ? `<p class="kp-notebox">${e(v.note)}</p>` : ''}` : '';
+  const more = d ? `${d.invoices.length ? `<h3 class="rv-h3">Money owed</h3><table class="dt kp-t kp-mini"><thead><tr><th>Invoice</th><th>Due</th><th class="num">Still owed</th></tr></thead><tbody>${d.invoices.map((i) => `<tr><td>${e(i.name)}</td><td class="${i.late ? 'kp-bad' : ''}">${e(fDay(i.due))}</td><td class="num ${i.late ? 'kp-bad' : ''}">${M(i.left)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${d.orders.length ? `<h3 class="rv-h3">Recent orders</h3><table class="dt kp-t kp-mini"><tbody>${d.orders.map((o) => `<tr><td>${e(fDay(o.day))}</td><td>${e(o.name)}</td><td>${e(o.rep)}</td><td class="num">${M(o.net)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${d.visits.length ? `<h3 class="rv-h3">Recent visits</h3><table class="dt kp-t kp-mini"><tbody>${d.visits.map((x) => `<tr><td>${e(fDay(x.day))}</td><td>${e(x.rep)}</td><td>${e(ST[x.state] || x.state)}${x.outcome ? ' · ' + e(outTxt(x.outcome)) : ''}${x.reason ? ' · ' + e(x.reason) : ''}</td><td class="num">${x.amount ? M(x.amount) : ''}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${d.top.length ? `<h3 class="rv-h3">What they buy most (last 12 months)</h3><table class="dt kp-t kp-mini"><tbody>${d.top.map((t) => `<tr><td>${e(t.p)}</td><td class="num">${int(t.q)}</td><td class="num">${M(t.a)}</td></tr>`).join('')}</tbody></table>` : ''}` : '';
+  return `<div class="kp-dbg" data-kp="close"></div><aside class="kp-drawer" role="dialog" aria-label="${e(c.n)}">${head}<h3 class="rv-h3">The order</h3>${order}${probHTML}${visHTML}${more}</aside>`;
 }
 
 const VIEWS = {
@@ -152,7 +215,7 @@ export function kpiPage(sec, view) {
   return `<div class="rvw kpw"><p class="kp-lead">${e(VIEWS[v][1])}</p>
     <div class="kp-bar">${teamSeg}<span class="muted">Salesperson:</span>${reps}</div>
     ${(sec.notes || []).map((n) => `<p class="rv-warn">${e(n)}</p>`).join('')}${body}
-    <details class="kp-howbox"><summary>How these numbers work</summary>${howView()}</details></div>`;
+    <details class="kp-howbox"><summary>How these numbers work</summary>${howView()}</details>${S.open ? drawer() : ''}</div>`;
 }
 
 document.addEventListener('click', (ev) => {
@@ -165,9 +228,12 @@ document.addEventListener('click', (ev) => {
   else if (a === 'cf') { S.cf = v; S.page = 0; }
   else if (a === 'page') S.page = +v;
   else if (a === 'missAll') S.missAll = !S.missAll;
+  else if (a === 'open') S.open = v;
+  else if (a === 'close') S.open = null;
   else return;
   H.rerender();
 });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.open && document.querySelector('.kpw')) { S.open = null; H.rerender(); } });
 let qt = null;
 document.addEventListener('input', (ev) => {
   const t = ev.target; if (!t || !t.dataset || t.dataset.kpi !== 'q' || !RAW) return;

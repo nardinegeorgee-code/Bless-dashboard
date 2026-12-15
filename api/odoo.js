@@ -18,7 +18,7 @@ import { growthSections } from './_growth.js';
 import { reviewSections } from './_review.js';
 import { cashSections } from './_cashflow.js';
 import { salarySections } from './_salaries.js';
-import { kpiSections } from './_kpi.js';
+import { kpiSections, kpiDetail } from './_kpi.js';
 
 const TZ = process.env.DASHBOARD_TZ || 'Africa/Cairo';
 
@@ -999,6 +999,13 @@ export default route(async (req, res) => {
     if (!Number.isInteger(pid) || pid < 1 || !/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) return res.status(400).json({ error: 'Bad product or month.' });
     const c = odooConfig(); if (c.missing.length) return res.status(400).json({ error: 'Odoo is not configured.' });
     return res.json(await monthBuyers(c, pid, ym));
+  }
+  if (req.query.kvc) { // Field KPIs: one customer and one visit, opened from the Commercial pages (Super Admin only)
+    await requireAdmin(req); res.setHeader('Cache-Control', 'no-store');
+    const pid = Number(req.query.kvc), vid = Number(req.query.kvv || 0);
+    if (!Number.isInteger(pid) || pid < 1 || !Number.isInteger(vid) || vid < 0) return res.status(400).json({ error: 'Bad customer or visit.' });
+    const c = odooConfig(); if (c.missing.length) return res.status(400).json({ error: 'Odoo is not configured.' });
+    return res.json(await kpiDetail(c, pid, vid));
   }
   if (await serveCached(req, res, 'odoo', 10 * 60 * 1000)) return;
   res.setHeader('Cache-Control', 'no-store');
