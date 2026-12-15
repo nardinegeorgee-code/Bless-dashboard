@@ -2917,3 +2917,14 @@ body{margin:0}
 .kp-ok{color:var(--ok);font-weight:600}.kp-warn{color:var(--warn);font-weight:600}.kp-bad{color:var(--danger);font-weight:600}
 .rv-tile.kp-tb{border-color:var(--danger)}.rv-tile.kp-tw{border-color:var(--warn)}
 .kp-how{margin:6px 0 14px;padding-left:20px;line-height:1.6}
+.kp-lead{font-size:1rem;margin:0;color:var(--ink)}
+.kp-h{font-size:1.15rem;margin:10px 0 0}
+.kp-howbox{margin-top:8px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 16px}
+.kp-howbox summary{cursor:pointer;font-weight:600;color:var(--accent-text)}
+.kp-howin{padding-top:8px}
+/* Commercial home: the other Odoo groups fold under "More reports" */
+.od-top{display:flex;align-items:flex-end;gap:4px;flex-wrap:wrap}
+.od-more{margin-left:auto;font-size:.85rem}
+.subtabs.od-others{border-bottom:0;margin:-8px 0 8px;padding:6px;background:var(--surface-2);border-radius:var(--r)}
+.subtabs.od-others .subtab{font-size:.85rem;padding:6px 12px;border-bottom:0;border-radius:999px}
+.subtabs.od-others .subtab.on{background:var(--accent);color:var(--accent-ink)}
