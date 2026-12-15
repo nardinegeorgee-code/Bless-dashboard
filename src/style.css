@@ -2899,3 +2899,21 @@ body{margin:0}
 .cf-chip button{border:0;background:var(--surface-2);border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:1rem;line-height:1;color:var(--ink)}
 .cf-chip button:hover{background:var(--accent);color:#fff}
 .cf-active .btn{margin-left:auto}
+/* Field KPIs (src/kpi.js); also uses the .rv- Sales review styles */
+.kp-top{display:flex;flex-wrap:wrap;gap:8px}
+.kp-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.kp-bar .seg{flex-wrap:wrap}
+.kp-q{max-width:260px;margin-left:auto}
+.kp-intro{color:var(--muted);font-size:.86rem;margin:0 0 12px;line-height:1.5}
+.kp-who{margin:18px 0 8px;font-size:1rem}
+.kp-t td{vertical-align:top}
+.kp-s{font-size:.8rem}
+.kp-tag{display:inline-block;border-radius:999px;padding:2px 9px;font-size:.76rem;font-weight:600;background:var(--surface-2);color:var(--ink);margin:2px 2px 2px 0;white-space:nowrap}
+.kp-tag.bad{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
+.kp-tag.warn{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
+.kp-tag.ok,.kp-tag.good{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
+.kp-tag.info{background:var(--accent-soft);color:var(--accent-text)}
+.kp-note{font-size:.78rem;color:var(--warn);margin-top:4px}
+.kp-ok{color:var(--ok);font-weight:600}.kp-warn{color:var(--warn);font-weight:600}.kp-bad{color:var(--danger);font-weight:600}
+.rv-tile.kp-tb{border-color:var(--danger)}.rv-tile.kp-tw{border-color:var(--warn)}
+.kp-how{margin:6px 0 14px;padding-left:20px;line-height:1.6}
