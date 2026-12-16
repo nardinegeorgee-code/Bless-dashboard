@@ -219,7 +219,7 @@ export async function weekplanApi(req, res) {
     const w = await weekRow(q, owner, week, true); if (!canEdit(r, w)) throw new HttpError(403, w.status === 'approved' ? 'This week is approved. Ask your district manager to change it.' : 'You cannot change this plan.');
     const p = b.customer || {}, partner = txt(p.name, 160); if (!partner) throw new HttpError(400, 'Pick a customer.');
     const f = fields(b);
-    const row = (await q`INSERT INTO wp_visits (week_id, user_id, day, partner_id, partner, city, zone, cls, objective, exp_order, exp_collect, products, note, created_by, updated_by, created_at, updated_at) VALUES (${w.id}, ${owner}, ${day}, ${Number(p.id) || null}, ${partner}, ${txt(p.city, 80)}, ${txt(p.zone, 80)}, ${txt(p.cls, 4)}, ${f.objective}, ${f.expOrder}, ${f.expCollect}, ${f.products}, ${f.note}, ${u.id}, ${u.id}, ${now}, ${now}) RETURNING *`)[0];
+    const row = (await q`INSERT INTO wp_visits (week_id, user_id, day, partner_id, partner, city, zone, cls, objective, exp_order, exp_collect, products, note, created_by, updated_by, created_at, updated_at) VALUES (${w.id}, ${owner}, ${day}, ${Number(p.id) || null}, ${partner}, ${txt(p.city, 80)}, ${txt(b.area, 80) || txt(p.zone, 80) || txt(p.city, 80)}, ${txt(p.cls, 4)}, ${f.objective}, ${f.expOrder}, ${f.expCollect}, ${f.products}, ${f.note}, ${u.id}, ${u.id}, ${now}, ${now}) RETURNING *`)[0];
     if (w.status !== 'draft' || !r.own) await logIt(q, w.id, u, `${who(u.id)} added a visit to ${partner} on ${wDay(day)}`);
     await touchWeek(w.id); return res.json({ ok: true, visit: mapVisit(row) });
   }
@@ -241,9 +241,10 @@ export async function weekplanApi(req, res) {
     const day = b.day !== undefined ? String(b.day) : was.day, wk = ymd(v.week);
     if (!isDay(day) || day < wk || day > addD(wk, 6) || new Date(day + 'T00:00:00Z').getUTCDay() === 5) throw new HttpError(400, 'Pick a working day of that week.');
     const f = fields({ ...was, ...b });
-    await q`UPDATE wp_visits SET day = ${day}, objective = ${f.objective}, exp_order = ${f.expOrder}, exp_collect = ${f.expCollect}, products = ${f.products}, note = ${f.note}, updated_by = ${u.id}, updated_at = ${now} WHERE id = ${v.id}`;
+    const zone = b.area !== undefined ? txt(b.area, 80) : was.zone;
+    await q`UPDATE wp_visits SET day = ${day}, zone = ${zone}, objective = ${f.objective}, exp_order = ${f.expOrder}, exp_collect = ${f.expCollect}, products = ${f.products}, note = ${f.note}, updated_by = ${u.id}, updated_at = ${now} WHERE id = ${v.id}`;
     if (v.status !== 'draft' || !r.own) {
-      const ch = []; if (day !== was.day) ch.push(`moved it from ${wDay(was.day)} to ${wDay(day)}`); if (f.expOrder !== was.expOrder) ch.push(`expected order ${was.expOrder} → ${f.expOrder}`); if (f.expCollect !== was.expCollect) ch.push(`expected cash ${was.expCollect} → ${f.expCollect}`); if (f.objective !== was.objective) ch.push('changed the goal'); if (f.products !== was.products) ch.push('changed the products'); if (f.note !== was.note) ch.push('changed the note');
+      const ch = []; if (day !== was.day) ch.push(`moved it from ${wDay(was.day)} to ${wDay(day)}`); if (f.expOrder !== was.expOrder) ch.push(`expected order ${was.expOrder} → ${f.expOrder}`); if (f.expCollect !== was.expCollect) ch.push(`expected cash ${was.expCollect} → ${f.expCollect}`); if (f.objective !== was.objective) ch.push('changed the goal'); if (zone !== was.zone) ch.push(`area ${was.zone || '–'} → ${zone || '–'}`); if (f.products !== was.products) ch.push('changed the products'); if (f.note !== was.note) ch.push('changed the note');
       if (ch.length) await logIt(q, v.week_id, u, `${who(u.id)} edited the visit to ${v.partner}: ${ch.join(', ')}`);
     }
     await touchWeek(v.week_id); return res.json({ ok: true });

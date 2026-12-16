@@ -3083,3 +3083,4 @@ body{margin:0}
 .wp-ticks{display:flex;flex-wrap:wrap;gap:6px 16px}.wp-ticks label{display:flex;gap:6px;align-items:center;font-size:.9rem}
 .wp-sub{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:8px 0 2px;font-weight:600}
 .wp-goals{flex-wrap:wrap}.wp-goals button{font-size:.95rem}
+.wp-ar{font-weight:inherit;opacity:.8}
