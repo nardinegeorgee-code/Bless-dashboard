@@ -55,7 +55,7 @@ function ensure() {
 /* ---------- who may see and change what ---------- */
 export const PLANNERS = ['salesperson', 'district_manager'];
 const isSA = (u) => u.role === 'super_admin';
-async function people(q) { return (await q`SELECT id, username, role, active FROM users`).filter((x) => x.active !== false); }
+async function people(q) { return q`SELECT id, username, role FROM users`; }
 async function managed(q, u) { return new Set((await q`SELECT rep_id FROM wp_managers WHERE manager_id = ${u.id}`).map((r) => r.rep_id)); }
 /** Everyone whose plan this person may open. */
 async function visible(q, u) {
