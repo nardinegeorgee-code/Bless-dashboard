@@ -1,0 +1,228 @@
+/* Weekly plan (route "wplan"): salespeople plan next week's visits by day, area and customer with the order and cash
+ * they expect; district managers plan their own, join visits, comment, edit, approve or send back; the Super Admin
+ * sees everyone and sets who manages whom. Server: api/_weekplan.js through /api/data?wp=... Styles: .wp- */
+let H = { api: async () => ({}), esc: (s) => String(s ?? ''), toast: () => {}, route: () => '' };
+export function initWeekplan(h) { H = { ...H, ...h }; }
+
+const OBJ = [['reorder', 'Take the reorder', 'blue'], ['collect', 'Collect money', 'red'], ['slab', 'Push to the next slab', 'purple'], ['products', 'Add new products', 'green'], ['first', 'First order', 'teal'], ['winback', 'Win back', 'orange'], ['relation', 'Keep in touch', 'gray'], ['other', 'Other', 'gray']];
+const OBJM = Object.fromEntries(OBJ.map(([k, l, c]) => [k, { l, c }]));
+const STATUS = { none: ['Not started', ''], draft: ['Draft', ''], submitted: ['Waiting for approval', 'warn'], changes: ['Sent back for changes', 'bad'], approved: ['Approved', 'ok'] };
+const W = { me: null, err: '', week: '', who: '', view: 'person', group: 'day', data: null, actual: null, team: null, cust: null, form: null, cq: '', carea: '', far: null, open: new Set(), back: false, busy: false, settings: false };
+
+/* ---------- small helpers ---------- */
+const e = (s) => H.esc(s);
+const DAY = 86400000;
+const addD = (d, k) => new Date(Date.parse(d + 'T00:00:00Z') + k * DAY).toISOString().slice(0, 10);
+const cairoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const weekOf = (d) => addD(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 1) % 7));
+const days = (wk) => [0, 1, 2, 3, 4, 5, 6].map((k) => addD(wk, k)).filter((d) => new Date(d + 'T00:00:00Z').getUTCDay() !== 5);
+const fD = (d, o = { weekday: 'short', day: 'numeric', month: 'short' }) => (d ? new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' }) : '');
+const when = (ms) => (ms ? new Date(ms).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' }) : '');
+const M = (v) => { const a = Math.abs(v || 0); return !a ? '–' : a >= 1e6 ? (a / 1e6).toFixed(2).replace(/\.?0+$/, '') + 'M' : a >= 1e3 ? (a / 1e3).toFixed(a >= 1e5 ? 0 : 1).replace(/\.0$/, '') + 'K' : String(Math.round(a)); };
+const sum = (a, f) => a.reduce((x, v) => x + (Number(f(v)) || 0), 0);
+const nameOf = (id) => { if (W.me && id === W.me.me.id) return 'You'; const n = W.data && W.data.names && W.data.names[id]; if (n) return n; const p = W.me && W.me.people.find((x) => x.id === id); return p ? p.name : 'someone'; };
+const tag = (t, c = '') => `<span class="kp-tag ${c}">${e(t)}</span>`;
+const tile = (l, v, sub, cls = '') => `<div class="rv-tile ${cls}"><span class="rv-tl">${e(l)}</span><b class="rv-tv">${v}</b>${sub ? `<span class="rv-ts">${sub}</span>` : ''}</div>`;
+const seg = (act, cur, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" class="${String(cur) === String(v) ? 'on' : ''}" data-wp="${act}" data-v="${e(v)}">${e(l)}</button>`).join('')}</div>`;
+const isPlanner = (role) => role === 'salesperson' || role === 'district_manager';
+const live = () => document.getElementById('live');
+function draw() { const el = live(); if (el && H.route() === 'wplan') el.innerHTML = page(); }
+async function run(fn) { try { W.busy = true; await fn(); } catch (err) { H.toast(err.message || 'Something went wrong', 'err'); } finally { W.busy = false; } }
+
+/* ---------- loading ---------- */
+export async function wpEnter() {
+  if (!live()) return;
+  live().innerHTML = '<div class="empty"><b>Loading your weekly plan…</b></div>';
+  try { W.me = await H.api('GET', '/api/data?wp=me'); } catch (err) { live().innerHTML = `<div class="empty"><b>Could not open the weekly plan</b><span>${e(err.message)}</span></div>`; return; }
+  const t = W.me.today || cairoToday(), wd = new Date(t + 'T00:00:00Z').getUTCDay();
+  if (!W.week) W.week = wd >= 3 && wd <= 5 ? addD(weekOf(t), 7) : weekOf(t); // from Wednesday on, people plan next week
+  const self = W.me.people.find((p) => p.id === W.me.me.id);
+  if (!W.who) { W.view = W.me.canManage || !self ? 'team' : 'person'; W.who = self ? self.id : (W.me.people[0] || {}).id || ''; }
+  await reload();
+}
+async function reload() {
+  if (W.view === 'team') { W.team = await H.api('GET', '/api/data?wp=team&week=' + W.week).catch((err) => ({ err: err.message, rows: [] })); draw(); return; }
+  if (!W.who) { draw(); return; }
+  W.data = await H.api('GET', `/api/data?wp=week&user=${encodeURIComponent(W.who)}&week=${W.week}`).catch((err) => ({ err: err.message }));
+  W.actual = null; draw();
+  if (W.data && !W.data.err && W.week <= (W.me.today || cairoToday()) && W.data.visits.length) {
+    H.api('GET', `/api/data?wp=actual&user=${encodeURIComponent(W.who)}&week=${W.week}`).then((a) => { W.actual = a; draw(); }).catch(() => {});
+  }
+}
+async function loadCust(q) {
+  const key = W.who + '|' + (q || '');
+  if (W.cust && W.cust.key === key) return;
+  W.cust = { key, loading: true, list: [] }; drawForm();
+  const r = await H.api('GET', `/api/data?wp=cust&user=${encodeURIComponent(W.who)}${q ? '&q=' + encodeURIComponent(q) : ''}`).catch((err) => ({ err: err.message, list: [] }));
+  if (W.cust && W.cust.key === key) { W.cust = { key, ...r }; drawForm(); }
+}
+
+/* ---------- team view (managers) ---------- */
+function teamView() {
+  const t = W.team || { rows: [] }; if (t.err) return `<p class="rv-warn">${e(t.err)}</p>`;
+  const rows = t.rows, wait = rows.filter((r) => r.status === 'submitted').length, done = rows.filter((r) => ['submitted', 'approved'].includes(r.status)).length;
+  const late = (r) => !['submitted', 'approved'].includes(r.status) && Date.now() > t.due;
+  return `<div class="rv-tiles sm">${tile('Plans in', `${done} / ${rows.length}`, 'submitted or approved')}${tile('Waiting for you', wait, 'to approve or send back', wait ? 'kp-tw' : '')}${tile('Visits planned', sum(rows, (r) => r.visits), sum(rows, (r) => r.customers) + ' customers')}${tile('Orders expected', M(sum(rows, (r) => r.expOrder)), 'EGP before VAT')}${tile('Cash expected', M(sum(rows, (r) => r.expCollect)), 'EGP')}</div>
+  <section class="panel rv-card"><div class="rv-ch"><h2>Everyone's plan for this week</h2></div><p class="kp-intro">Plans are due on <b>${e(when(t.due - 60000))}</b>. Click a person to open their week, comment, change visits, or approve.</p>
+  <div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Person</th><th>Plan</th><th class="num">Visits</th><th class="num">Customers</th><th class="num">Areas</th><th class="num">Orders expected</th><th class="num">Cash expected</th><th class="num">You join</th><th class="num">Comments</th></tr></thead><tbody>
+  ${rows.map((r) => `<tr class="kp-row" data-wp="person" data-v="${e(r.user)}"><td><b>${e(r.name)}</b><div class="muted kp-s">${r.role === 'district_manager' ? 'District manager' : 'Salesperson'}</div></td><td>${tag(STATUS[r.status][0], STATUS[r.status][1])}${late(r) ? ' ' + tag('Late', 'bad') : ''}${r.submittedAt ? `<div class="muted kp-s">sent ${e(when(r.submittedAt))}</div>` : ''}</td><td class="num">${r.visits}</td><td class="num">${r.customers}</td><td class="num">${r.zones}</td><td class="num">${M(r.expOrder)}</td><td class="num">${M(r.expCollect)}</td><td class="num">${r.joint || '–'}</td><td class="num">${r.comments || '–'}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">Nobody to show yet. The Super Admin decides which salespeople each district manager looks after (Settings).</td></tr>'}
+  </tbody></table></div></section>`;
+}
+
+/* ---------- one person's week ---------- */
+function statusBar(d) {
+  const w = d.week, st = STATUS[w.status] || STATUS.draft, late = Date.now() > w.due && !['submitted', 'approved'].includes(w.status);
+  const last = [...d.comments].reverse().find((c) => !c.visit);
+  let text = '', btn = '';
+  if (w.status === 'draft' || w.status === 'none') text = `Due <b>${e(when(w.due - 60000))}</b>${late ? ' · <b class="kp-bad">late</b>' : ''}`;
+  if (w.status === 'submitted') text = `Sent ${e(when(w.submittedAt))}${w.submittedAt > w.due ? ' · <b class="kp-bad">after the deadline</b>' : ''} · waiting for approval`;
+  if (w.status === 'changes') text = `${e(nameOf(w.decidedBy))} sent it back${last ? ': “' + e(last.body) + '”' : ''}`;
+  if (w.status === 'approved') text = `Approved by ${e(nameOf(w.decidedBy))} on ${e(when(w.decidedAt))}`;
+  if (d.can.own && ['draft', 'none', 'changes'].includes(w.status)) btn += `<button class="btn" data-wp="submit" ${d.visits.length ? '' : 'disabled'}>${w.status === 'changes' ? 'Send again' : 'Submit for approval'}</button>`;
+  if (d.can.manage && w.status === 'submitted') btn += `<button class="btn" data-wp="approve">Approve</button><button class="btn ghost" data-wp="backopen">Send back</button>`;
+  if (d.can.manage && w.status === 'changes') btn += `<button class="btn ghost" data-wp="approve">Approve as it is</button>`;
+  if (d.can.manage && w.status === 'approved') btn += `<button class="btn ghost sm" data-wp="reopen">Unlock</button>`;
+  const back = W.back ? `<div class="wp-back"><textarea class="input" rows="2" data-wpi="back" placeholder="What should change? (they see this)"></textarea><div><button class="btn" data-wp="sendback">Send back</button> <button class="btn ghost" data-wp="backclose">Cancel</button></div></div>` : '';
+  return `<div class="wp-status ${st[1]}"><div>${tag(st[0], st[1])} <span>${text}</span></div><div class="wp-btns">${btn}</div></div>${back}`;
+}
+function actualOf(v) {
+  const a = W.actual; if (!a || !a.linked) return '';
+  const hit = a.visits.filter((x) => x.partner === v.partnerId), same = hit.find((x) => x.day === v.day), any = same || hit[0];
+  const ord = a.ordered[v.partnerId] || 0, today = W.me.today || cairoToday();
+  if (any) return `<div class="wp-act ok">✓ Visited ${e(fD(any.day))}${any.day !== v.day ? ' (planned ' + e(fD(v.day)) + ')' : ''}${any.amount ? ' · order ' + M(any.amount) : ''}${any.collected ? ' · cash ' + M(any.collected) : ''}${ord ? ` · orders this week ${M(ord)}${v.expOrder ? ' of ' + M(v.expOrder) + ' expected' : ''}` : ''}</div>`;
+  if (v.day < today) return `<div class="wp-act bad">✗ Not visited${ord ? ' · but ordered ' + M(ord) : ''}</div>`;
+  return '';
+}
+function visitCard(v, d, ro) {
+  const o = OBJM[v.objective] || OBJM.other, cm = d.comments.filter((c) => c.visit === v.id), open = W.open.has(v.id);
+  const edited = v.updatedBy && v.updatedBy !== v.user ? `<span class="kp-tag info">Changed by ${e(nameOf(v.updatedBy))}</span>` : '';
+  const acts = ro ? '' : `<div class="wp-acts">${d.can.edit ? `<button class="btn sm ghost" data-wp="edit" data-v="${v.id}">Edit</button><select class="input sm" data-wpc="move" data-v="${v.id}" aria-label="Move to another day">${days(W.week).map((x) => `<option value="${x}" ${x === v.day ? 'selected' : ''}>${e(fD(x))}</option>`).join('')}</select><button class="btn sm ghost" data-wp="del" data-v="${v.id}">Delete</button>` : ''}${d.can.manage && W.me.me.role !== 'ceo' ? `<button class="btn sm ${v.joint === W.me.me.id ? '' : 'ghost'}" data-wp="join" data-v="${v.id}">${v.joint === W.me.me.id ? '✓ I\'ll join' : 'Join this visit'}</button>` : ''}<button class="btn sm ghost" data-wp="cm" data-v="${v.id}">💬 ${cm.length || ''}</button></div>`;
+  return `<div class="wp-v"><div class="wp-vh"><div><b>${e(v.partner)}</b><div class="muted kp-s">${[v.cls ? 'Class ' + v.cls : '', v.zone, v.city].filter(Boolean).map(e).join(' · ')}${ro ? ' · ' + e(fD(v.day)) : ''}</div></div><div class="wp-exp"><span>Order <b>${M(v.expOrder)}</b></span><span>Cash <b>${M(v.expCollect)}</b></span></div></div>
+    <div>${tag(o.l, o.c === 'red' ? 'bad' : o.c === 'green' ? 'ok' : o.c === 'orange' ? 'warn' : 'info')}${v.joint ? ' ' + tag(v.joint === W.me.me.id ? 'You will join' : 'With ' + nameOf(v.joint), 'ok') : ''} ${edited}</div>
+    ${v.products ? `<div class="wp-line"><span>Push</span>${e(v.products)}</div>` : ''}${v.note ? `<div class="wp-line"><span>Note</span>${e(v.note)}</div>` : ''}${actualOf(v)}${acts}
+    ${open ? `<div class="wp-cm">${cm.map((c) => `<div class="wp-c"><b>${e(nameOf(c.user))}</b> <span class="muted kp-s">${e(when(c.at))}</span><div>${e(c.body)}</div></div>`).join('')}${d.can.comment ? `<div class="wp-cadd"><input class="input" data-wpi="c${v.id}" placeholder="Comment on this visit"><button class="btn sm" data-wp="say" data-v="${v.id}">Send</button></div>` : ''}</div>` : ''}</div>`;
+}
+function groups(d) {
+  const vs = d.visits;
+  if (W.group === 'area') { const g = new Map(); for (const v of vs) { const k = v.zone || v.city || 'No area'; if (!g.has(k)) g.set(k, []); g.get(k).push(v); } return [...g.entries()].sort((a, b) => b[1].length - a[1].length).map(([k, l]) => [k, l]); }
+  if (W.group === 'cust') { const g = new Map(); for (const v of vs) { const k = v.partner; if (!g.has(k)) g.set(k, []); g.get(k).push(v); } return [...g.entries()].sort((a, b) => sum(b[1], (x) => x.expOrder) - sum(a[1], (x) => x.expOrder)); }
+  return days(W.week).map((dd) => [dd, vs.filter((v) => v.day === dd)]);
+}
+function personView() {
+  const d = W.data; if (!d) return '<div class="empty"><b>Loading…</b></div>'; if (d.err) return `<p class="rv-warn">${e(d.err)}</p>`;
+  const vs = d.visits, a = W.actual, today = W.me.today || cairoToday();
+  const done = a && a.linked ? vs.filter((v) => a.visits.some((x) => x.partner === v.partnerId)).length : null, due = vs.filter((v) => v.day < today).length;
+  const tiles = `<div class="rv-tiles sm">${tile('Visits', vs.length, new Set(vs.map((v) => v.partner)).size + ' customers')}${tile('Areas', new Set(vs.map((v) => v.zone || v.city).filter(Boolean)).size, 'zones or cities')}${tile('Orders expected', M(sum(vs, (v) => v.expOrder)), 'EGP before VAT')}${tile('Cash expected', M(sum(vs, (v) => v.expCollect)), 'EGP')}${done !== null && due ? tile('Done as planned', `${done} / ${vs.length}`, a.unplanned ? a.unplanned + ' visits not in the plan' : 'from Odoo visits') : ''}</div>`;
+  const add = d.can.edit ? `<button class="btn" data-wp="add">+ Add a visit</button>` : '';
+  const grp = groups(d).map(([k, list]) => {
+    const head = W.group === 'day' ? fD(k, { weekday: 'long', day: 'numeric', month: 'short' }) : k;
+    const jt = W.group === 'day' ? d.joint.filter((j) => j.day === k) : [];
+    if (!list.length && !jt.length && W.group !== 'day') return '';
+    return `<div class="wp-g"><div class="wp-gh"><h3>${e(head)}</h3><span class="muted">${list.length} visit${list.length === 1 ? '' : 's'}${list.length ? ' · order ' + M(sum(list, (v) => v.expOrder)) + ' · cash ' + M(sum(list, (v) => v.expCollect)) : ''}</span>${W.group === 'day' && d.can.edit ? `<button class="btn sm ghost" data-wp="add" data-v="${k}">+ Add</button>` : ''}</div>
+      ${list.map((v) => visitCard(v, d)).join('')}${jt.map((j) => `<div class="wp-v wp-joint"><b>Joining ${e(nameOf(j.owner))}</b> at ${e(j.partner)} <span class="muted kp-s">${[j.zone, j.city].filter(Boolean).map(e).join(' · ')}</span></div>`).join('')}${!list.length && !jt.length ? '<p class="muted kp-s">No visits.</p>' : ''}</div>`;
+  }).join('');
+  const wc = d.comments.filter((c) => !c.visit);
+  return `${statusBar(d)}${tiles}${W.form ? formHTML() : ''}<div class="kp-bar">${add}<span class="muted">Show by:</span>${seg('group', W.group, [['day', 'Day'], ['area', 'Area'], ['cust', 'Customer']])}</div>${grp}
+  <section class="panel rv-card"><div class="rv-ch"><h2>Comments on the week</h2></div>${wc.map((c) => `<div class="wp-c"><b>${e(nameOf(c.user))}</b> <span class="muted kp-s">${e(when(c.at))}</span><div>${e(c.body)}</div></div>`).join('') || '<p class="muted">No comments yet.</p>'}
+  ${d.can.comment ? `<div class="wp-cadd"><input class="input" data-wpi="cw" placeholder="Comment on the whole week"><button class="btn sm" data-wp="say" data-v="0">Send</button></div>` : ''}
+  ${d.log.length ? `<details class="kp-howbox"><summary>Changes after submitting (${d.log.length})</summary>${d.log.map((l) => `<div class="wp-c"><span class="muted kp-s">${e(when(l.at))}</span> ${e(l.text)}</div>`).join('')}</details>` : ''}</section>`;
+}
+
+/* ---------- the add / edit form ---------- */
+function custList() {
+  const c = W.cust; if (!c || c.loading) return '<p class="muted">Reading customers from Odoo…</p>'; if (c.err) return `<p class="rv-warn">${e(c.err)}</p>`;
+  const q = W.cq.trim().toLowerCase();
+  let list = (c.list || []).filter((x) => (!W.carea || x.zone === W.carea || (!x.zone && x.city === W.carea)) && (!q || (x.name + ' ' + x.city + ' ' + x.zone).toLowerCase().includes(q)));
+  const shown = list.slice(0, 12);
+  const none = !c.linked && !q ? '<p class="muted kp-s">This person is not linked to an Odoo salesperson yet, so type a customer name to search all customers. (The Super Admin can link them in Settings.)</p>' : '';
+  return `${none}${shown.map((x) => `<button type="button" class="wp-pick" data-wp="pick" data-v="${x.id}"><b>${e(x.name)}</b><span class="muted kp-s">${[x.cls ? 'Class ' + x.cls : '', x.zone, x.city].filter(Boolean).map(e).join(' · ')}</span><span class="kp-s">${x.avgOrder ? 'usual order ' + M(x.avgOrder) : ''}${x.overdue ? ` · <b class="kp-bad">owes ${M(x.overdue)}</b>` : ''}${x.last ? ' · last ' + e(fD(x.last)) : ''}</span></button>`).join('')}
+    ${q && !shown.length ? `<p class="muted">No match in this list. <button type="button" class="btn sm ghost" data-wp="searchall">Search all customers for “${e(W.cq)}”</button></p>` : ''}${list.length > 12 ? `<p class="muted kp-s">${list.length - 12} more: type to narrow down.</p>` : ''}`;
+}
+function formHTML() {
+  const f = W.form, c = W.cust, areas = c && c.list ? [...new Map(c.list.map((x) => [x.zone || x.city, 1])).keys()].filter(Boolean).slice(0, 14) : [];
+  const chosen = f.customer ? `<div class="wp-chosen"><b>${e(f.customer.name)}</b><span class="muted kp-s">${[f.customer.cls ? 'Class ' + f.customer.cls : '', f.customer.zone, f.customer.city].filter(Boolean).map(e).join(' · ')}</span>${f.id ? '' : '<button type="button" class="btn sm ghost" data-wp="unpick">Change</button>'}</div>` : `<input class="input" data-wpi="cq" placeholder="Search a customer, area or city" value="${e(W.cq)}">${areas.length ? `<div class="wp-areas">${seg('carea', W.carea, [['', 'All areas'], ...areas.map((a) => [a, a])])}</div>` : ''}<div id="wp-clist" class="wp-clist">${custList()}</div>`;
+  return `<section class="panel rv-card wp-form"><div class="rv-ch"><h2>${f.id ? 'Edit the visit' : 'Add a visit'}</h2></div>
+    <label class="wp-l">Day</label>${seg('fday', f.day, days(W.week).map((dd) => [dd, fD(dd)]))}
+    <label class="wp-l">Customer</label>${chosen}
+    <label class="wp-l">Main goal of the visit</label>${seg('fobj', f.objective, OBJ.map(([k, l]) => [k, l]))}
+    <div class="wp-two"><div><label class="wp-l">Order you expect (EGP, before VAT)</label><input class="input" type="number" min="0" step="100" data-wpi="expOrder" value="${f.expOrder || ''}" placeholder="0"></div><div><label class="wp-l">Cash you expect to collect (EGP)</label><input class="input" type="number" min="0" step="100" data-wpi="expCollect" value="${f.expCollect || ''}" placeholder="0"></div></div>
+    <label class="wp-l">Products to push</label><input class="input" data-wpi="products" value="${e(f.products || '')}" placeholder="e.g. Argan leave-in 450, Shea 300 offer">
+    <label class="wp-l">Note</label><textarea class="input" rows="2" data-wpi="note" placeholder="Anything the manager should know">${e(f.note || '')}</textarea>
+    <p class="wp-btns"><button class="btn" data-wp="save" ${f.customer ? '' : 'disabled'}>${f.id ? 'Save changes' : 'Add to the plan'}</button> <button class="btn ghost" data-wp="cancel">Cancel</button></p></section>`;
+}
+function drawForm() { const el = document.getElementById('wp-clist'); if (el) el.innerHTML = custList(); else draw(); }
+
+/* ---------- settings (Super Admin) ---------- */
+function settingsView() {
+  const m = W.me; if (!m.admin) return '';
+  const names = m.odooNames || [];
+  return `<section class="panel rv-card"><div class="rv-ch"><h2>Who manages whom</h2></div><p class="kp-intro">Tick the salespeople each district manager looks after. A district manager sees, comments on, edits and approves only their own salespeople. Make someone a district manager on the Users page (role "District Manager").</p>
+    ${m.managers.length ? m.managers.map((g) => `<div class="wp-mgr"><b>${e(g.name)}</b><div class="wp-ticks">${m.reps.map((r) => `<label><input type="checkbox" data-wpm="${e(g.id)}" value="${e(r.id)}" ${g.reps.includes(r.id) ? 'checked' : ''}> ${e(r.name)}</label>`).join('') || '<span class="muted">No salespeople yet.</span>'}</div><button class="btn sm" data-wp="assign" data-v="${e(g.id)}">Save</button></div>`).join('') : '<p class="muted">No district managers yet.</p>'}</section>
+  <section class="panel rv-card"><div class="rv-ch"><h2>Their name in Odoo</h2></div><p class="kp-intro">Link each person to their salesperson name in Odoo, so their customer list fills itself and the plan is compared with what really happened. (The same link as on the Live map.)</p>
+    <datalist id="wp-odoo">${names.map((n) => `<option value="${e(n)}">`).join('')}</datalist>
+    <div class="tablewrap"><table class="dt kp-t"><tbody>${m.people.map((p) => `<tr><td><b>${e(p.name)}</b><div class="muted kp-s">${p.role === 'district_manager' ? 'District manager' : 'Salesperson'}</div></td><td><input class="input" list="wp-odoo" data-wpl="${e(p.id)}" value="${e(p.odoo)}" placeholder="Odoo name"></td><td><button class="btn sm" data-wp="link" data-v="${e(p.id)}">Save</button></td></tr>`).join('')}</tbody></table></div></section>`;
+}
+
+/* ---------- the page ---------- */
+function page() {
+  const m = W.me; if (!m) return '';
+  const wkLabel = `${fD(W.week)} – ${fD(addD(W.week, 5))}`, cur = weekOf(m.today || cairoToday());
+  const people = m.people.filter((p) => p.id !== m.me.id), self = m.people.find((p) => p.id === m.me.id);
+  const tabs = m.canManage || m.me.role === 'ceo' ? seg('who', W.settings ? 'settings' : W.view === 'team' ? 'team' : W.who, [['team', 'Team'], ...(self ? [[self.id, 'My plan']] : []), ...people.map((p) => [p.id, p.name]), ...(m.admin ? [['settings', 'Settings']] : [])]) : '';
+  const body = W.settings ? settingsView() : W.view === 'team' ? teamView() : personView();
+  const title = W.settings ? 'Settings' : W.view === 'team' ? 'Team' : W.who === m.me.id ? 'My plan' : nameOf(W.who) + '’s plan';
+  return `<div class="rvw wpw"><div class="head"><div><h1>Weekly plan</h1><p>${m.canManage ? 'Plan your own visits, then check and approve your salespeople\'s weeks.' : 'Plan next week\'s visits by Thursday night: who you will visit, the order and the cash you expect.'}</p></div></div>
+    ${tabs ? `<div class="kp-bar wp-who">${tabs}</div>` : ''}
+    ${W.settings ? '' : `<div class="kp-bar wp-wk"><button class="btn sm ghost" data-wp="wk" data-v="${addD(W.week, -7)}">←</button><b>${e(wkLabel)}</b><button class="btn sm ghost" data-wp="wk" data-v="${addD(W.week, 7)}">→</button>${W.week === cur ? tag('This week', 'info') : W.week === addD(cur, 7) ? tag('Next week', 'info') : ''}<span class="muted kp-s">${e(title)}</span></div>`}
+    ${body}</div>`;
+}
+
+/* ---------- actions ---------- */
+const val = (sel) => { const el = document.querySelector(sel); return el ? el.value : ''; };
+const post = (body) => H.api('POST', '/api/data?wp=1', body);
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest && ev.target.closest('[data-wp]'); if (!b || H.route() !== 'wplan' || !document.querySelector('.wpw')) return;
+  const a = b.dataset.wp, v = b.dataset.v, d = W.data;
+  if (a === 'who') { W.settings = v === 'settings'; if (!W.settings) { W.view = v === 'team' ? 'team' : 'person'; if (v !== 'team') W.who = v; } W.form = null; W.cust = null; W.back = false; if (W.settings) draw(); else run(reload); return; }
+  if (a === 'person') { W.view = 'person'; W.who = v; W.form = null; W.cust = null; run(reload); return; }
+  if (a === 'wk') { W.week = v; W.form = null; run(reload); return; }
+  if (a === 'group') { W.group = v; draw(); return; }
+  if (a === 'add') { W.form = { day: v || days(W.week).find((x) => x >= (W.me.today || '')) || days(W.week)[0], objective: 'reorder', customer: null }; W.cq = ''; W.carea = ''; draw(); loadCust(''); document.querySelector('.wp-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (a === 'edit') { const x = d.visits.find((y) => y.id === +v); if (!x) return; W.form = { id: x.id, day: x.day, objective: x.objective, customer: { id: x.partnerId, name: x.partner, city: x.city, zone: x.zone, cls: x.cls }, expOrder: x.expOrder, expCollect: x.expCollect, products: x.products, note: x.note }; draw(); document.querySelector('.wp-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (a === 'fday') { W.form.day = v; draw(); return; }
+  if (a === 'fobj') { W.form.objective = v; draw(); return; }
+  if (a === 'carea') { W.carea = v; draw(); return; }
+  if (a === 'pick') { const x = (W.cust.list || []).find((y) => String(y.id) === v); if (!x) return; W.form.customer = x; if (!W.form.expOrder && x.avgOrder) W.form.expOrder = x.avgOrder; if (!W.form.expCollect && x.overdue) { W.form.expCollect = x.overdue; if (W.form.objective === 'reorder') W.form.objective = 'collect'; } draw(); return; }
+  if (a === 'unpick') { W.form.customer = null; draw(); return; }
+  if (a === 'searchall') { W.cust = null; loadCust(W.cq.trim()); return; }
+  if (a === 'cancel') { W.form = null; draw(); return; }
+  if (a === 'save') { const f = W.form; run(async () => { if (f.id) await post({ action: 'update', id: f.id, day: f.day, objective: f.objective, expOrder: f.expOrder, expCollect: f.expCollect, products: f.products, note: f.note }); else await post({ action: 'add', user: W.who, week: W.week, day: f.day, customer: f.customer, objective: f.objective, expOrder: f.expOrder, expCollect: f.expCollect, products: f.products, note: f.note }); W.form = null; H.toast(f.id ? 'Visit saved' : 'Visit added'); await reload(); }); return; }
+  if (a === 'del') { if (!confirm('Delete this visit from the plan?')) return; run(async () => { await post({ action: 'delete', id: +v }); await reload(); }); return; }
+  if (a === 'join') { const x = d.visits.find((y) => y.id === +v); run(async () => { await post({ action: 'join', id: +v, on: !(x && x.joint === W.me.me.id) }); await reload(); }); return; }
+  if (a === 'cm') { if (W.open.has(+v)) W.open.delete(+v); else W.open.add(+v); draw(); return; }
+  if (a === 'say') { const body = val(+v ? `[data-wpi="c${v}"]` : '[data-wpi="cw"]').trim(); if (!body) return; run(async () => { await post({ action: 'comment', visitId: +v || 0, weekId: d.week.id, body }); if (+v) W.open.add(+v); await reload(); }); return; }
+  if (a === 'submit') { run(async () => { await post({ action: 'submit', user: W.who, week: W.week }); H.toast('Plan sent for approval'); await reload(); }); return; }
+  if (a === 'approve') { run(async () => { await post({ action: 'approve', user: W.who, week: W.week }); H.toast('Plan approved'); await reload(); }); return; }
+  if (a === 'backopen') { W.back = true; draw(); return; }
+  if (a === 'backclose') { W.back = false; draw(); return; }
+  if (a === 'sendback') { const body = val('[data-wpi="back"]').trim(); if (!body) { H.toast('Say what should change', 'err'); return; } run(async () => { await post({ action: 'sendback', user: W.who, week: W.week, body }); W.back = false; H.toast('Sent back'); await reload(); }); return; }
+  if (a === 'reopen') { run(async () => { await post({ action: 'reopen', user: W.who, week: W.week }); await reload(); }); return; }
+  if (a === 'assign') { const reps = [...document.querySelectorAll(`[data-wpm="${CSS.escape(v)}"]:checked`)].map((x) => x.value); run(async () => { await post({ action: 'assign', manager: v, reps }); W.me = await H.api('GET', '/api/data?wp=me'); H.toast('Saved'); draw(); }); return; }
+  if (a === 'link') { const name = val(`[data-wpl="${CSS.escape(v)}"]`); run(async () => { await post({ action: 'link', user: v, odooName: name }); W.me = await H.api('GET', '/api/data?wp=me'); H.toast('Saved'); draw(); }); return; }
+});
+let ct = null;
+document.addEventListener('input', (ev) => {
+  const t = ev.target; if (!t || !t.dataset || !t.dataset.wpi || H.route() !== 'wplan') return;
+  const k = t.dataset.wpi;
+  if (k === 'cq') { W.cq = t.value; clearTimeout(ct); ct = setTimeout(drawForm, 150); return; }
+  if (W.form && ['expOrder', 'expCollect'].includes(k)) W.form[k] = Math.max(0, Math.round(Number(t.value) || 0));
+  if (W.form && ['products', 'note'].includes(k)) W.form[k] = t.value;
+});
+document.addEventListener('change', (ev) => {
+  const t = ev.target; if (!t || !t.dataset || t.dataset.wpc !== 'move' || H.route() !== 'wplan') return;
+  run(async () => { await post({ action: 'update', id: +t.dataset.v, day: t.value }); H.toast('Moved to ' + fD(t.value)); await reload(); });
+});
+document.addEventListener('keydown', (ev) => {
+  const t = ev.target; if (ev.key !== 'Enter' || !t || !t.dataset || !t.dataset.wpi || H.route() !== 'wplan') return;
+  if (/^c(\d+|w)$/.test(t.dataset.wpi)) { ev.preventDefault(); const id = t.dataset.wpi === 'cw' ? '0' : t.dataset.wpi.slice(1); document.querySelector(`[data-wp="say"][data-v="${id}"]`)?.click(); }
+});
