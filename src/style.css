@@ -3084,3 +3084,11 @@ body{margin:0}
 .wp-sub{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:8px 0 2px;font-weight:600}
 .wp-goals{flex-wrap:wrap}.wp-goals button{font-size:.95rem}
 .wp-ar{font-weight:inherit;opacity:.8}
+.wp-res{border-radius:12px;padding:10px 12px;background:var(--surface-2);display:grid;gap:6px;border-left:4px solid var(--line)}
+.wp-res.ok{border-left-color:var(--ok)}.wp-res.bad{border-left-color:var(--danger)}.wp-res.warn{border-left-color:var(--warn)}
+.wp-res.empty{background:transparent;border-left:0;padding:0}
+.wp-resf{border-left-color:var(--accent);background:var(--accent-soft)}
+.wp-resh{display:flex;flex-wrap:wrap;align-items:center;gap:12px;font-size:.88rem}.wp-resh .btn{margin-left:auto}
+.wp-resn{white-space:pre-wrap;font-size:.92rem}
+.wp-day{background:var(--surface);border:1px dashed var(--line);border-radius:14px;padding:10px 14px;margin:6px 0 4px}
+.wp-dayh{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline}

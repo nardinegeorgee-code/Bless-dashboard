@@ -12,7 +12,7 @@
  *   GET  ?wp=team&week=YYYY-MM-DD                -> managers: every visible person's week at a glance
  *   GET  ?wp=cust&user=ID[&cq=text]              -> customers for the picker (their zones and buyers, or any Odoo customer by name)
  *   GET  ?wp=actual&user=ID&week=YYYY-MM-DD      -> what really happened in Odoo that week
- *   POST ?wp=1 { action: add | update | delete | join | comment | submit | approve | sendback | reopen | assign | link }
+ *   POST ?wp=1 { action: add | update | delete | join | comment (visit, day or week) | result | submit | approve | sendback | reopen | assign | link }
  */
 import { db, requireUser, HttpError } from './_lib.js';
 import { odooConfig, call, sr, nm, nid } from './_odoo.js';
@@ -44,6 +44,14 @@ function ensure() {
       await q`CREATE TABLE IF NOT EXISTS wp_comments (id BIGSERIAL PRIMARY KEY, week_id BIGINT NOT NULL, visit_id BIGINT, user_id TEXT NOT NULL, body TEXT NOT NULL, at BIGINT NOT NULL)`;
       await q`CREATE INDEX IF NOT EXISTS wp_comments_week ON wp_comments (week_id)`;
       await q`CREATE TABLE IF NOT EXISTS wp_log (id BIGSERIAL PRIMARY KEY, week_id BIGINT NOT NULL, user_id TEXT NOT NULL, text TEXT NOT NULL, at BIGINT NOT NULL)`;
+      // what happened, written on or after the day of the visit
+      await q`ALTER TABLE wp_visits ADD COLUMN IF NOT EXISTS res_status TEXT`;
+      await q`ALTER TABLE wp_visits ADD COLUMN IF NOT EXISTS res_order NUMERIC`;
+      await q`ALTER TABLE wp_visits ADD COLUMN IF NOT EXISTS res_cash NUMERIC`;
+      await q`ALTER TABLE wp_visits ADD COLUMN IF NOT EXISTS res_note TEXT`;
+      await q`ALTER TABLE wp_visits ADD COLUMN IF NOT EXISTS res_by TEXT`;
+      await q`ALTER TABLE wp_visits ADD COLUMN IF NOT EXISTS res_at BIGINT`;
+      await q`ALTER TABLE wp_comments ADD COLUMN IF NOT EXISTS day DATE`;
       await q`CREATE TABLE IF NOT EXISTS wp_managers (manager_id TEXT NOT NULL, rep_id TEXT NOT NULL, PRIMARY KEY (manager_id, rep_id))`;
       await q`CREATE TABLE IF NOT EXISTS track_links (user_id TEXT PRIMARY KEY, odoo_name TEXT NOT NULL DEFAULT '', consent_at BIGINT)`;
     })();
@@ -83,7 +91,7 @@ const logIt = (q, weekId, u, text) => q`INSERT INTO wp_log (week_id, user_id, te
 const wDay = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 /** A DATE column as YYYY-MM-DD, whether the driver gives text or a Date made at local midnight. */
 const ymd = (d) => (d instanceof Date ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : String(d || '').slice(0, 10));
-const mapVisit = (v) => ({ id: Number(v.id), weekId: Number(v.week_id), user: v.user_id, day: ymd(v.day), partnerId: v.partner_id, partner: v.partner, city: v.city, zone: v.zone, cls: v.cls, objective: v.objective, expOrder: Number(v.exp_order) || 0, expCollect: Number(v.exp_collect) || 0, products: v.products, note: v.note, joint: v.joint_id || '', createdBy: v.created_by, updatedBy: v.updated_by, updatedAt: Number(v.updated_at) || 0 });
+const mapVisit = (v) => ({ id: Number(v.id), weekId: Number(v.week_id), user: v.user_id, day: ymd(v.day), partnerId: v.partner_id, partner: v.partner, city: v.city, zone: v.zone, cls: v.cls, objective: v.objective, expOrder: Number(v.exp_order) || 0, expCollect: Number(v.exp_collect) || 0, products: v.products, note: v.note, joint: v.joint_id || '', result: v.res_status ? { status: v.res_status, order: Number(v.res_order) || 0, cash: Number(v.res_cash) || 0, note: v.res_note || '', by: v.res_by || '', at: Number(v.res_at) || 0 } : null, createdBy: v.created_by, updatedBy: v.updated_by, updatedAt: Number(v.updated_at) || 0 });
 const mapWeek = (w, ownerId, week) => (w ? { id: Number(w.id), user: w.user_id, week, status: w.status, submittedAt: Number(w.submitted_at) || 0, decidedBy: w.decided_by || '', decidedAt: Number(w.decided_at) || 0, due: dueOf(week) } : { id: 0, user: ownerId, week, status: 'draft', submittedAt: 0, due: dueOf(week) });
 
 /* ---------- Odoo: customers and what really happened ---------- */
@@ -160,10 +168,10 @@ export async function weekplanApi(req, res) {
         const L = await links(); return res.json(await actualOf(c, L.get(owner) || '', week, visits));
       }
       const joint = (await q`SELECT v.*, w.user_id AS owner FROM wp_visits v JOIN wp_weeks w ON w.id = v.week_id WHERE v.joint_id = ${owner} AND v.day >= ${week} AND v.day <= ${addD(week, 6)} ORDER BY v.day`).map((v) => ({ ...mapVisit(v), owner: v.owner }));
-      const comments = w ? (await q`SELECT * FROM wp_comments WHERE week_id = ${w.id} ORDER BY at`).map((c) => ({ id: Number(c.id), visit: c.visit_id ? Number(c.visit_id) : 0, user: c.user_id, body: c.body, at: Number(c.at) })) : [];
+      const comments = w ? (await q`SELECT * FROM wp_comments WHERE week_id = ${w.id} ORDER BY at`).map((c) => ({ id: Number(c.id), visit: c.visit_id ? Number(c.visit_id) : 0, day: c.day ? ymd(c.day) : '', user: c.user_id, body: c.body, at: Number(c.at) })) : [];
       const log = w ? (await q`SELECT * FROM wp_log WHERE week_id = ${w.id} ORDER BY at DESC LIMIT 60`).map((l) => ({ user: l.user_id, text: l.text, at: Number(l.at) })) : [];
       const names = Object.fromEntries((await people(q)).map((x) => [x.id, x.username]));
-      return res.json({ week: mapWeek(w, owner, week), names, visits, joint, comments, log, can: { edit: canEdit(r, w), manage: r.manager, own: r.own, comment: r.own || r.manager } });
+      return res.json({ week: mapWeek(w, owner, week), names, visits, joint, comments, log, can: { edit: canEdit(r, w), manage: r.manager, own: r.own, comment: r.own || r.manager, result: r.own || (r.manager && u.role !== 'ceo') }, today: today() });
     }
     if (what === 'team') {
       const week = String(req.query.week || ''); if (!isSat(week)) throw new HttpError(400, 'Pick a week.');
@@ -249,13 +257,24 @@ export async function weekplanApi(req, res) {
     }
     await touchWeek(v.week_id); return res.json({ ok: true });
   }
+  if (act === 'result') { // what happened on the visit: open from the day of the visit, also after approval
+    const v = await loadVisit(b.id), r = await rights(q, u, v.owner);
+    if (!r.own && !(r.manager && u.role !== 'ceo')) throw new HttpError(403, 'You cannot write the result of this visit.');
+    if (ymd(v.day) > today()) throw new HttpError(400, 'You can write what happened from the day of the visit.');
+    const st = ['done', 'missed', 'moved'].includes(b.status) ? b.status : 'done';
+    await q`UPDATE wp_visits SET res_status = ${st}, res_order = ${money(b.order)}, res_cash = ${money(b.cash)}, res_note = ${txt(b.note, 2000)}, res_by = ${u.id}, res_at = ${now} WHERE id = ${v.id}`;
+    await logIt(q, v.week_id, u, `${who(u.id)} wrote what happened at ${v.partner} on ${wDay(ymd(v.day))}`);
+    return res.json({ ok: true });
+  }
   if (act === 'comment') {
     const body = txt(b.body, 1500); if (!body) throw new HttpError(400, 'Write something first.');
     let weekId = Number(b.weekId) || 0, visitId = Number(b.visitId) || 0, owner;
     if (visitId) { const v = await loadVisit(visitId); weekId = Number(v.week_id); owner = v.owner; }
     else { const w = (await q`SELECT * FROM wp_weeks WHERE id = ${weekId}`)[0]; if (!w) throw new HttpError(404, 'That plan is gone.'); owner = w.user_id; }
     const r = await rights(q, u, owner); if (!r.own && !r.manager) throw new HttpError(403, 'You cannot comment on this plan.');
-    const c = (await q`INSERT INTO wp_comments (week_id, visit_id, user_id, body, at) VALUES (${weekId}, ${visitId || null}, ${u.id}, ${body}, ${now}) RETURNING id`)[0];
+    let day = null;
+    if (b.day && !visitId) { const w = (await q`SELECT week FROM wp_weeks WHERE id = ${weekId}`)[0], wk = ymd(w.week), d = String(b.day); if (!isDay(d) || d < wk || d > addD(wk, 6)) throw new HttpError(400, 'Pick a day of that week.'); if (d > today()) throw new HttpError(400, 'You can write the day report from that day.'); day = d; }
+    const c = (await q`INSERT INTO wp_comments (week_id, visit_id, user_id, body, at, day) VALUES (${weekId}, ${visitId || null}, ${u.id}, ${body}, ${now}, ${day}) RETURNING id`)[0];
     return res.json({ ok: true, id: Number(c.id) });
   }
   if (['submit', 'approve', 'sendback', 'reopen'].includes(act)) {
