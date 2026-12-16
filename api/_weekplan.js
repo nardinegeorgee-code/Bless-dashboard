@@ -140,15 +140,29 @@ async function actualOf(cfg, odooName, week, visits) {
 }
 
 /* ---------- sample plans (Super Admin: Add examples / Remove examples) ---------- */
-const EX_NOTES = ['قابلت صاحب المحل، طلب جل وشامبو وهيدفع الباقي الأسبوع الجاي', 'المحل كان مقفول، هرجع له الثلاثاء', 'طلب عرض الشيا ٣٠٠ مل، محتاج متابعة على الشريحة', 'دفع جزء من المديونية والباقي بشيك آخر الشهر', 'المسؤول عن المشتريات مسافر، اتأجلت للأسبوع الجاي'];
-const EX_DAY = ['يوم كويس: أغلب الزيارات تمت والتحصيل ماشي', 'الزحمة أخرتني، زيارتين اتأجلوا', 'تحصيل أقل من المتوقع، هتابع مع العملاء الأسبوع الجاي'];
-const EX_PRODUCTS = ['Argan leave-in 450, Shea 300 offer', 'Curly hold gel, Vitamin E cream', 'Coconut shampoo, Satins', 'Sulfate free shampoo, Shower gels', 'Activator line, Gels'];
+/* A full 360° story per person: plan → submitted → manager feedback → sent back → changed → approved → results →
+   manager feedback on the results, with replies both ways, day reports and the change log. Next week shows the
+   different states side by side (sent back, approved after changes, waiting, approved). */
+const EX = {
+  res: { done: ['قابلت صاحب المحل، طلب جل وشامبو وهيدفع الباقي الأسبوع الجاي', 'طلب عرض الشيا ٣٠٠ مل ووصل للشريحة التالية', 'دفع جزء من المديونية والباقي بشيك آخر الشهر', 'أضاف ٣ منتجات جديدة من خط الأرجان'], missed: ['المحل كان مقفول، هرجع له الثلاثاء', 'صاحب المحل مش موجود، اتصلت بيه وحددنا ميعاد'], moved: ['المسؤول عن المشتريات مسافر، اتأجلت للأسبوع الجاي'] },
+  mgrOnResult: { done: ['برافو، شغل ممتاز 👏', 'كويس، بس كان ممكن نطلب أكتر من الجل', 'ممتاز، تابع الشيك آخر الشهر'], missed: ['ليه مكلمتش العميل قبل ما تروح؟ رتب الميعاد الأول المرة الجاية', 'حطه أول زيارة الأسبوع الجاي'], moved: ['تمام، متنساش تحطه في خطة الأسبوع الجاي'] },
+  repReply: ['حاضر، هتابع', 'تمام، اتفقت معاه على يوم الأحد', 'حاضر يا فندم'],
+  day: ['يوم كويس: أغلب الزيارات تمت والتحصيل ماشي', 'الزحمة أخرتني، زيارة اتأجلت', 'تحصيل أقل من المتوقع، هتابع مع العملاء الأسبوع الجاي'],
+  mgrDay: ['شغل كويس النهارده', 'حاول تبدأ بدري عشان الزحمة', 'محتاجين نركز على التحصيل بكرة'],
+  products: ['Argan leave-in 450, Shea 300 offer', 'Curly hold gel, Vitamin E cream', 'Coconut shampoo, Satins', 'Sulfate free shampoo, Shower gels', 'Activator line, Gels'],
+  onPlan: 'ركز على عرض الشيا هنا وحاول توصله للشريحة التالية',
+  sendBack: 'الخطة محتاجة تعديل: ضيف زيارتين في المنطقة التانية، والطلبية المتوقعة يوم الأحد قليلة، ارفعها',
+  repAfterBack: 'عدلت الخطة: زودت الزيارات ورفعت الطلبية المتوقعة',
+  approveNote: 'تمام كده، معتمدة. ركز على التحصيل يوم الاثنين',
+  weekSummary: 'أسبوع كويس: نسبة الزيارات عالية، بس التحصيل أقل من المتوقع. الأسبوع الجاي نبدأ بالعملاء اللي عليهم مديونية',
+  repWeek: 'تمام، هبدأ بيهم أول الأسبوع',
+};
 async function makeExamples(q, admin) {
-  const all = await people(q), planners = all.filter((x) => PLANNERS.includes(x.role));
+  const all = await people(q), planners = all.filter((x) => PLANNERS.includes(x.role)).sort((x, y) => (x.role === y.role ? 0 : x.role === 'salesperson' ? -1 : 1));
   if (!planners.length) throw new HttpError(400, 'Make at least one person a Salesperson or District Manager on the Users page first.');
   const mgr = new Map((await q`SELECT manager_id, rep_id FROM wp_managers`).map((r) => [r.rep_id, r.manager_id]));
   const L = new Map((await q`SELECT user_id, odoo_name FROM track_links`).map((r) => [r.user_id, r.odoo_name]));
-  // real customers: each person's own list when linked, else customers who ordered lately
+  const name = new Map(all.map((x) => [x.id, x.username]));
   const c = odooConfig(); let pool = [];
   if (!c.missing.length) {
     const os = await sr(c, 'sale.order', [['state', 'in', ['sale', 'done']], ['date_order', '>=', addD(today(), -60) + ' 00:00:00']], ['partner_id'], { limit: 400, order: 'date_order desc' }).catch(() => []);
@@ -156,40 +170,67 @@ async function makeExamples(q, admin) {
     if (ids.length) pool = (await sr(c, 'res.partner', [['id', 'in', ids]], ['display_name', 'city', 'bless_zone_id', 'bless_class'], { limit: 80 }).catch(() => [])).map((p) => ({ id: p.id, name: p.display_name, city: p.city || '', zone: nm(p.bless_zone_id) || p.city || '', cls: p.bless_class ? String(p.bless_class).toUpperCase() : '', avgOrder: 0, overdue: 0 }));
   }
   if (!pool.length) pool = ['Nasr City', 'Heliopolis', 'Maadi', 'Alexandria', 'Tanta'].flatMap((z, i) => [1, 2, 3].map((k) => ({ id: null, name: `Example pharmacy ${i * 3 + k}`, city: z, zone: z, cls: 'ABC'[k - 1], avgOrder: 0, overdue: 0 })));
-  const now = Date.now(), thisW = weekOf(today()), nextW = addD(thisW, 7), made = { weeks: 0, visits: 0 };
-  const rnd = (a) => a[Math.floor(Math.random() * a.length)], round = (x) => Math.round(x / 500) * 500;
+  const now = Date.now(), T = today(), thisW = weekOf(T), nextW = addD(thisW, 7), made = { weeks: 0, visits: 0 }, H = 3600000;
+  const round = (x) => Math.round(x / 500) * 500, pick = (a, i) => a[i % a.length];
+  const say = (wid, uid, body, at, extra = {}) => q`INSERT INTO wp_comments (week_id, visit_id, user_id, body, at, day) VALUES (${wid}, ${extra.visit || null}, ${uid}, ${body}, ${Math.min(at, now)}, ${extra.day || null})`;
+  const log = (wid, uid, text, at) => q`INSERT INTO wp_log (week_id, user_id, text, at) VALUES (${wid}, ${uid}, ${text}, ${Math.min(at, now)})`;
   for (const [pi, p] of planners.entries()) {
     let list = pool;
     if (L.get(p.id) && !c.missing.length) { const own = await customersOf(c, L.get(p.id)).catch(() => []); if (own.length >= 6) list = own; }
     const areas = [...new Set(list.map((x) => x.zone || x.city).filter(Boolean))].slice(0, 3), byArea = (a) => list.filter((x) => (x.zone || x.city) === a);
-    const manager = mgr.get(p.id) || admin.id;
+    const manager = p.role === 'district_manager' ? admin.id : mgr.get(p.id) || admin.id, M = name.get(manager) || 'Manager', P = name.get(p.id) || 'Salesperson';
     for (const week of [thisW, nextW]) {
-      const past = week === thisW, status = past ? 'approved' : 'submitted';
+      const past = week === thisW, due = dueOf(week);
+      // next week: each person shows another state, so the whole cycle is visible side by side
+      const story = past ? 'approved' : ['changes', 'reapproved', 'submitted', 'approved'][pi % 4];
+      const status = story === 'reapproved' ? 'approved' : story;
       const had = (await q`SELECT w.id, w.status, (SELECT COUNT(*) FROM wp_visits v WHERE v.week_id = w.id)::int AS n, (SELECT COUNT(*) FROM wp_comments c WHERE c.week_id = w.id)::int AS c FROM wp_weeks w WHERE w.user_id = ${p.id} AND w.week = ${week}`)[0];
       if (had && (had.n || had.c || had.status !== 'draft')) continue; // never touch a real plan; an empty draft counts as unused
+      const tSub = Math.min(due - 4 * H, now - 26 * H), tBack = tSub + 5 * H, tRe = tSub + 9 * H, tOk = story === 'reapproved' ? tSub + 12 * H : tSub + 6 * H; // all before now
+      const decided = status === 'approved' || status === 'changes' ? manager : null, dAt = status === 'approved' ? tOk : status === 'changes' ? tBack : null;
       const w = had
-        ? (await q`UPDATE wp_weeks SET status = ${status}, submitted_at = ${dueOf(week) - 3 * 3600000}, decided_by = ${past ? manager : null}, decided_at = ${past ? dueOf(week) + 9 * 3600000 : null}, updated_at = ${now}, example = true WHERE id = ${had.id} RETURNING id`)[0]
-        : (await q`INSERT INTO wp_weeks (user_id, week, status, submitted_at, decided_by, decided_at, updated_at, example) VALUES (${p.id}, ${week}, ${status}, ${dueOf(week) - 3 * 3600000}, ${past ? manager : null}, ${past ? dueOf(week) + 9 * 3600000 : null}, ${now}, true) RETURNING id`)[0];
+        ? (await q`UPDATE wp_weeks SET status = ${status}, submitted_at = ${story === 'reapproved' ? tRe : tSub}, decided_by = ${decided}, decided_at = ${dAt}, updated_at = ${now}, example = true WHERE id = ${had.id} RETURNING id`)[0]
+        : (await q`INSERT INTO wp_weeks (user_id, week, status, submitted_at, decided_by, decided_at, updated_at, example) VALUES (${p.id}, ${week}, ${status}, ${story === 'reapproved' ? tRe : tSub}, ${decided}, ${dAt}, ${now}, true) RETURNING id`)[0];
       made.weeks++;
-      const ds = [0, 1, 2, 3, 4, 6].map((k) => addD(week, k));
-      let n = 0;
+      await log(w.id, p.id, `${P} submitted the plan`, tSub);
+      const ds = [0, 1, 2, 3, 4, 6].map((k) => addD(week, k)), visits = [];
       for (const [di, day] of ds.entries()) {
         const area = areas.length ? areas[di % areas.length] : '', choices = (area ? byArea(area) : list).length ? (area ? byArea(area) : list) : list;
         for (let k = 0; k < 2 + ((di + pi) % 2); k++) {
-          const cu = choices[(di * 3 + k + pi) % choices.length], goals = [['reorder'], ['collect'], ['reorder', 'slab'], ['products'], ['reorder', 'collect'], ['winback'], ['first']][(di + k + pi) % 7];
-          const expOrder = goals.includes('collect') && goals.length === 1 ? 0 : round(cu.avgOrder || 3000 + ((di * 7 + k * 5 + pi * 3) % 12) * 1500), expCollect = goals.includes('collect') ? round(cu.overdue || 2000 + ((di + k) % 5) * 1000) : 0;
+          const cu = choices[(di * 3 + k + pi) % choices.length], goals = pick([['reorder'], ['collect'], ['reorder', 'slab'], ['products'], ['reorder', 'collect'], ['winback'], ['first']], di + k + pi);
+          const expOrder = goals.length === 1 && goals[0] === 'collect' ? 0 : round(cu.avgOrder || 3000 + ((di * 7 + k * 5 + pi * 3) % 12) * 1500), expCollect = goals.includes('collect') ? round(cu.overdue || 2000 + ((di + k) % 5) * 1000) : 0;
           let res = null;
-          if (day <= today() && past) { const r = (di + k + pi) % 5; res = r === 1 ? ['missed', 0, 0, EX_NOTES[1]] : r === 4 ? ['moved', 0, 0, EX_NOTES[4]] : ['done', round(expOrder * (0.6 + ((di + k) % 5) * 0.15)), expCollect ? round(expCollect * 0.7) : 0, rnd([EX_NOTES[0], EX_NOTES[2], EX_NOTES[3]])]; }
-          const joint = !past && di === 2 && k === 0 && mgr.get(p.id) ? mgr.get(p.id) : null;
+          if (past && day <= T) { const r = (di + k + pi) % 6, st = r === 1 ? 'missed' : r === 4 ? 'moved' : 'done'; res = st === 'done' ? [st, round(expOrder * (0.6 + ((di + k) % 5) * 0.15)), expCollect ? round(expCollect * (0.5 + ((di + k) % 3) * 0.25)) : 0, pick(EX.res.done, di + k)] : [st, 0, 0, pick(EX.res[st], di + k)]; }
+          const joint = !past && di === 2 && k === 0 && p.role === 'salesperson' && mgr.get(p.id) ? mgr.get(p.id) : null;
+          const changedByMgr = (story === 'reapproved' || past) && di === 1 && k === 1;
           const v = (await q`INSERT INTO wp_visits (week_id, user_id, day, partner_id, partner, city, zone, cls, objective, exp_order, exp_collect, products, note, joint_id, created_by, updated_by, created_at, updated_at, res_status, res_order, res_cash, res_note, res_by, res_at)
-            VALUES (${w.id}, ${p.id}, ${day}, ${cu.id || null}, ${cu.name}, ${cu.city || ''}, ${cu.zone || cu.city || ''}, ${cu.cls || ''}, ${goals.join(',')}, ${expOrder}, ${expCollect}, ${rnd(EX_PRODUCTS)}, ${k === 0 && di === 0 ? 'صاحب المحل طلب عرض خاص' : ''}, ${joint}, ${p.id}, ${p.id}, ${now}, ${now}, ${res ? res[0] : null}, ${res ? res[1] : null}, ${res ? res[2] : null}, ${res ? res[3] : null}, ${res ? p.id : null}, ${res ? now : null}) RETURNING id`)[0];
-          n++;
-          if (di === 1 && k === 0) await q`INSERT INTO wp_comments (week_id, visit_id, user_id, body, at) VALUES (${w.id}, ${v.id}, ${manager}, ${'ركز على عرض الشيا هنا وحاول توصله للشريحة التالية'}, ${now})`;
+            VALUES (${w.id}, ${p.id}, ${day}, ${cu.id || null}, ${cu.name}, ${cu.city || ''}, ${cu.zone || cu.city || ''}, ${cu.cls || ''}, ${goals.join(',')}, ${changedByMgr ? expOrder + 3000 : expOrder}, ${expCollect}, ${pick(EX.products, di + k + pi)}, ${k === 0 && di === 0 ? 'صاحب المحل طلب عرض خاص' : ''}, ${joint}, ${p.id}, ${changedByMgr ? manager : p.id}, ${tSub}, ${changedByMgr ? tOk - H : tSub}, ${res ? res[0] : null}, ${res ? res[1] : null}, ${res ? res[2] : null}, ${res ? res[3] : null}, ${res ? p.id : null}, ${res ? Date.parse(day + 'T17:00:00Z') : null}) RETURNING id`)[0];
+          visits.push({ id: v.id, day, di, k, cu, res, expOrder });
+          if (changedByMgr) await log(w.id, manager, `${M} edited the visit to ${cu.name}: expected order ${expOrder} → ${expOrder + 3000}`, tOk - H);
+          if (joint) await log(w.id, joint, `${name.get(joint)} will join the visit to ${cu.name} on ${wDay(day)}`, tSub + 2 * H);
         }
-        if (past && day <= today() && di < 3) await q`INSERT INTO wp_comments (week_id, user_id, body, at, day) VALUES (${w.id}, ${p.id}, ${EX_DAY[di % EX_DAY.length]}, ${now}, ${day})`;
       }
-      await q`INSERT INTO wp_comments (week_id, user_id, body, at) VALUES (${w.id}, ${manager}, ${past ? 'خطة كويسة، ركز على التحصيل يوم الاثنين' : 'محتاجين زيارتين زيادة في المنطقة الثالثة'}, ${now})`;
-      made.visits += n;
+      made.visits += visits.length;
+      // feedback on the plan before the week: a visit comment and the salesperson's reply
+      const v1 = visits.find((x) => x.di === 1 && x.k === 0) || visits[0];
+      await say(w.id, manager, EX.onPlan, tSub + 3 * H, { visit: v1.id });
+      await say(w.id, p.id, pick(EX.repReply, pi), tSub + 4 * H, { visit: v1.id });
+      if (story === 'changes' || story === 'reapproved') { await say(w.id, manager, EX.sendBack, tBack); await log(w.id, manager, `${M} sent the plan back for changes`, tBack); }
+      if (story === 'reapproved') { await say(w.id, p.id, EX.repAfterBack, tRe); await log(w.id, p.id, `${P} submitted the plan`, tRe); }
+      if (status === 'approved') { await say(w.id, manager, EX.approveNote, tOk); await log(w.id, manager, `${M} approved the plan`, tOk); }
+      if (past) {
+        // during the week: results, the manager's feedback on them, day reports with a reply
+        for (const x of visits.filter((y) => y.res)) {
+          await log(w.id, p.id, `${P} wrote what happened at ${x.cu.name} on ${wDay(x.day)}`, Date.parse(x.day + 'T17:00:00Z'));
+          if (x.k === 0) { await say(w.id, manager, pick(EX.mgrOnResult[x.res[0]], x.di), Date.parse(x.day + 'T19:00:00Z'), { visit: x.id }); if (x.res[0] !== 'done') await say(w.id, p.id, pick(EX.repReply, x.di + 1), Date.parse(x.day + 'T19:30:00Z'), { visit: x.id }); }
+        }
+        for (const [di, day] of ds.entries()) {
+          if (day > T || !visits.some((x) => x.day === day)) continue;
+          await say(w.id, p.id, pick(EX.day, di + pi), Date.parse(day + 'T18:00:00Z'), { day });
+          await say(w.id, manager, pick(EX.mgrDay, di + pi), Date.parse(day + 'T20:00:00Z'), { day });
+        }
+        await say(w.id, manager, EX.weekSummary, now - 2 * H); await say(w.id, p.id, EX.repWeek, now - H);
+      }
     }
   }
   return made;
