@@ -170,7 +170,7 @@ async function makeExamples(q, admin) {
     if (ids.length) pool = (await sr(c, 'res.partner', [['id', 'in', ids]], ['display_name', 'city', 'bless_zone_id', 'bless_class'], { limit: 80 }).catch(() => [])).map((p) => ({ id: p.id, name: p.display_name, city: p.city || '', zone: nm(p.bless_zone_id) || p.city || '', cls: p.bless_class ? String(p.bless_class).toUpperCase() : '', avgOrder: 0, overdue: 0 }));
   }
   if (!pool.length) pool = ['Nasr City', 'Heliopolis', 'Maadi', 'Alexandria', 'Tanta'].flatMap((z, i) => [1, 2, 3].map((k) => ({ id: null, name: `Example pharmacy ${i * 3 + k}`, city: z, zone: z, cls: 'ABC'[k - 1], avgOrder: 0, overdue: 0 })));
-  const now = Date.now(), T = today(), thisW = weekOf(T), nextW = addD(thisW, 7), made = { weeks: 0, visits: 0 }, H = 3600000;
+  const now = Date.now(), T = today(), thisW = weekOf(T), nextW = addD(thisW, 7), made = { weeks: 0, visits: 0 }, H = 3600000; // weeks: last, this, next
   const round = (x) => Math.round(x / 500) * 500, pick = (a, i) => a[i % a.length];
   const say = (wid, uid, body, at, extra = {}) => q`INSERT INTO wp_comments (week_id, visit_id, user_id, body, at, day) VALUES (${wid}, ${extra.visit || null}, ${uid}, ${body}, ${Math.min(at, now)}, ${extra.day || null})`;
   const log = (wid, uid, text, at) => q`INSERT INTO wp_log (week_id, user_id, text, at) VALUES (${wid}, ${uid}, ${text}, ${Math.min(at, now)})`;
@@ -179,8 +179,8 @@ async function makeExamples(q, admin) {
     if (L.get(p.id) && !c.missing.length) { const own = await customersOf(c, L.get(p.id)).catch(() => []); if (own.length >= 6) list = own; }
     const areas = [...new Set(list.map((x) => x.zone || x.city).filter(Boolean))].slice(0, 3), byArea = (a) => list.filter((x) => (x.zone || x.city) === a);
     const manager = p.role === 'district_manager' ? admin.id : mgr.get(p.id) || admin.id, M = name.get(manager) || 'Manager', P = name.get(p.id) || 'Salesperson';
-    for (const week of [thisW, nextW]) {
-      const past = week === thisW, due = dueOf(week);
+    for (const week of [addD(thisW, -7), thisW, nextW]) { // last week complete, this week so far, next week planned
+      const past = week <= thisW, due = dueOf(week);
       // next week: each person shows another state, so the whole cycle is visible side by side
       const story = past ? 'approved' : ['changes', 'reapproved', 'submitted', 'approved'][pi % 4];
       const status = story === 'reapproved' ? 'approved' : story;
@@ -229,7 +229,8 @@ async function makeExamples(q, admin) {
           await say(w.id, p.id, pick(EX.day, di + pi), Date.parse(day + 'T18:00:00Z'), { day });
           await say(w.id, manager, pick(EX.mgrDay, di + pi), Date.parse(day + 'T20:00:00Z'), { day });
         }
-        await say(w.id, manager, EX.weekSummary, now - 2 * H); await say(w.id, p.id, EX.repWeek, now - H);
+        const endAt = Math.min(Date.parse(addD(week, 6) + 'T19:00:00Z'), now - 2 * H);
+        await say(w.id, manager, EX.weekSummary, endAt); await say(w.id, p.id, EX.repWeek, endAt + H / 2);
       }
     }
   }
