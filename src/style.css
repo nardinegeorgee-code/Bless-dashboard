@@ -3092,3 +3092,4 @@ body{margin:0}
 .wp-resn{white-space:pre-wrap;font-size:.92rem}
 .wp-day{background:var(--surface);border:1px dashed var(--line);border-radius:14px;padding:10px 14px;margin:6px 0 4px}
 .wp-dayh{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline}
+.mk-sample{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid var(--accent);background:var(--accent-soft)}.mk-sample>div:first-child{display:grid;gap:4px;max-width:760px}
