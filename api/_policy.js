@@ -35,7 +35,7 @@ export const DEFAULT_POLICY = {
     { name: 'Eriny', channel: 'tele', target: 1600000, odoo: '' },
     { name: 'Miranda', channel: 'tele', target: 900000, odoo: '' },
   ],
-  kpi: { visits: 300, newPct: 5, unique: 30, kpi1: 3000, kpi2: 3000, commission: 1, quarter: 1, quarterAt: 80 },
+  kpi: { visits: 300, newPct: 5, unique: 30, kpi1: 3000, kpi2: 3000, kpi2Count: 26, kpi2From: 60, commission: 1, quarter: 1, quarterAt: 80 }, // KPI2: kpi2Count different customers ordered, from kpi2From % of target
   pay: [
     { from: 0, salary: 75, kpi1: false, commission: false },
     { from: 60, salary: 100, kpi1: false, commission: false },
@@ -176,7 +176,7 @@ export function analysePolicy({ month, today, policy: pol, orders, prior, visits
     const pct = p.target ? (r.sales / p.target) * 100 : 0, fc = pace(r.sales), fcPct = p.target ? (fc / p.target) * 100 : 0;
     const vis = V.get(odoo) || { all: 0, proven: 0, noLink: 0, noPhone: 0, noLoc: 0, shops: new Set() };
     const base = (data.get(odoo) || new Set()).size, newGoal = Math.ceil((base * K.newPct) / 100), visitsApply = p.channel === 'ground' || /ground|field/i.test(ch.name);
-    const earn = (pc, sales) => { const l = payAt(pol, pc); const unique = r.cust.size >= K.unique; return { from: l.from, salary: l.salary, kpi1: l.kpi1 ? K.kpi1 : 0, commission: l.commission ? Math.round((sales * K.commission) / 100) : 0, kpi2: unique ? K.kpi2 : 0 }; };
+    const earn = (pc, sales) => { const l = payAt(pol, pc); const unique = r.cust.size >= K.kpi2Count && pc >= K.kpi2From; return { from: l.from, salary: l.salary, kpi1: l.kpi1 ? K.kpi1 : 0, commission: l.commission ? Math.round((sales * K.commission) / 100) : 0, kpi2: unique ? K.kpi2 : 0 }; };
     const nextLvl = pol.pay.find((l) => l.from > pct);
     return {
       name: p.name, odoo, channel: ch.key, channelName: ch.name, target: p.target, sales: Math.round(r.sales), orders: r.orders, pct, forecast: Math.round(fc), fcPct,

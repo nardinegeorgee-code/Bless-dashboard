@@ -4,6 +4,7 @@ import './style.css';
 import { avatarSVG, randomAvatar, cleanAvatar, OPTS, COLORS, PAL, CAST } from './avatar.js';
 import { reviewPage, initReview } from './review.js';
 import { kpiPage, initKpi } from './kpi.js';
+import { payPage, initPay } from './pay.js';
 import { cashPage, initCash } from './cashflow.js';
 import { salariesPage, initSalaries } from './salaries.js';
 import { tmEnter, shiftEnter, shiftBoot, initMonitor } from './monitor.js';
@@ -2771,15 +2772,16 @@ function anReps(sec){
 const OD_GROUPS=[['brief','Executive brief',[['brief','Executive brief']]],['supply','Supply',[['suppliers','Suppliers'],['raw','Raw materials'],['packaging','Packaging'],['finished','Finished goods'],['inventory','All stock'],['forecast','Order forecast']]],['sales','Sales',[['policy','Sales plan'],['prices','Price list'],['live','Live tracker'],['sales','Sales'],['distributors','Distributors'],['people','Salespeople'],['growth','Growth radar'],['review','Sales review'],['fkpi','Field KPIs']]],['field','BLESS field',[['plan','Targets & plan'],['org','Channels & teams'],['visits','Visits'],['customers','Customers & zones'],['delivery','Delivery & cars'],['deals','Discounts & bonus'],['quality','Cancels, returns & checks'],['online','Online'],['app','Sales app'],['gifts','Gifts & samples'],['make','Production & stock count'],['eta','E-invoicing (ETA)']]],['finance','Finance',[['profit','Cost & profit'],['cash','Cash flow'],['salaries',"Employees' salaries"],['in','Money in'],['out','Money out'],['trial','Trial balance'],['pnl','Profit & loss'],['balance','Balance sheet']]],['team','Team',[['hr','Employees']]]];
 /* The Growth radar is for the Super Admin only: everyone else does not get the tab. */
 /* The Growth radar and the Sales review are for the Super Admin only. */
-const OD_ADMIN=new Set(['growth','review','fkpi','salaries','c-today','c-team','c-cust','c-money']);
+const OD_ADMIN=new Set(['growth','review','fkpi','pay','salaries','c-today','c-team','c-cust','c-money']);
 /* The Super Admin's Odoo page opens on a Commercial home, in the order a commercial manager works: Today, Team,
    Customers, Money, Monthly review, Targets & plan. Every other report folds under "More reports".
    Everyone else keeps the groups they had (OD_GROUPS). The c- tabs are views of the Field KPIs data (tab fkpi). */
-const OD_COMMERCIAL=['commercial','Commercial',[['c-today','Today'],['c-team','Team'],['c-cust','Customers'],['c-money','Money'],['review','Monthly review'],['policy','Targets & plan']]];
-const OD_GROUPS_ADMIN=[OD_COMMERCIAL,...OD_GROUPS.map(([g,l,ps])=>[g,l,ps.filter(x=>!['policy','review','fkpi'].includes(x[0]))])];
+const OD_COMMERCIAL=['commercial','Commercial',[['c-today','Today'],['c-team','Team'],['c-cust','Customers'],['c-money','Money'],['pay','Pay · الحوافز'],['review','Monthly review'],['policy','Targets & plan']]];
+const OD_GROUPS_ADMIN=[OD_COMMERCIAL,...OD_GROUPS.map(([g,l,ps])=>[g,l,ps.filter(x=>!['policy','review','fkpi','pay'].includes(x[0]))])];
 const srvTab=t=>String(t||'').startsWith('c-')||t==='fkpi'?'fkpi':t;
 initReview({money:v=>money(v),esc,rerender:()=>renderOdoo()});
 initKpi({money:v=>money(v),esc,rerender:()=>renderOdoo()});
+initPay({api,esc,toast,rerender:()=>renderOdoo(),reload:()=>loadOdoo(null,true),setMonth:m=>{S.pay.m=m;loadOdoo()}});
 initCash({money:v=>money(v),esc,rerender:()=>renderOdoo()});
 initSalaries({money:v=>money(v),esc,rerender:()=>renderOdoo()});
 initMarketing({api,esc,users:()=>S.users||[],route:()=>S.route,toast});
@@ -2795,7 +2797,7 @@ async function loadOdoo(_m,refresh){
   if(!od.started){od.started=1;if(isAdmin()&&od.tab==='brief')od.tab='c-today'}
   if(isAdmin()&&od.tab==='fkpi')od.tab='c-today';
   if((OD_ADMIN.has(od.tab)||(OD_CEO.has(od.tab)&&!isCeo())||!odTabOk(od.tab))&&!isAdmin()){const f=odGroups()[0];od.tab=f?f[2][0][0]:'brief'}
-  const pq=od.tab==='policy'?(S.pol.m?'pm='+S.pol.m:''):od.tab==='prices'?(S.pr2.m?'pm='+S.pr2.m:''):OD_ADMIN.has(od.tab)||OD_CEO.has(od.tab)||od.tab==='plan'||od.tab==='cash'?'':od.tab==='live'?[S.lv&&S.lv.m==='prev'?'lvm=prev':'',S.lv&&S.lv.x==='sales'?'lvx=sales':''].filter(Boolean).join('&'):perQuery(),key=srvTab(od.tab)+'|'+pq;
+  const pq=od.tab==='pay'?(S.pay.m?'pm='+S.pay.m:''):od.tab==='policy'?(S.pol.m?'pm='+S.pol.m:''):od.tab==='prices'?(S.pr2.m?'pm='+S.pr2.m:''):OD_ADMIN.has(od.tab)||OD_CEO.has(od.tab)||od.tab==='plan'||od.tab==='cash'?'':od.tab==='live'?[S.lv&&S.lv.m==='prev'?'lvm=prev':'',S.lv&&S.lv.x==='sales'?'lvx=sales':''].filter(Boolean).join('&'):perQuery(),key=srvTab(od.tab)+'|'+pq;
   if(!refresh&&od.cache[key]){od.data=od.cache[key];od.loading=false;renderOdoo();return}
   const want=od.tab; // the tab this request is for: a slow answer must not replace a tab opened after it
   od.loading=true;od.err='';renderOdoo();
@@ -2820,6 +2822,7 @@ function renderOdoo(){
   if(d.configured===false){L.innerHTML=tabs+odooSetup(d.missing);return}
   if(d.tab==='growth'){const gs=d.sections.find(x=>x.kind==='growth'),y0=window.scrollY;L.innerHTML=tabs+(od.err?`<div class="panel" style="border-color:var(--danger)"><b style="color:var(--danger)">Problem</b><p class="body-text">${esc(od.err)}</p></div>`:'')+(gs?growthPage(gs):empty('Nothing to show','The report came back empty.'))+`<p><button class="btn sm" data-act="od-refresh" ${od.loading?'disabled':''}>${od.loading?'Loading…':'Refresh from Odoo'}</button></p>`;window.scrollTo(0,y0);return}
   if(d.tab==='review'){const gs=d.sections.find(x=>x.kind==='review'),y0=window.scrollY;L.innerHTML=tabs+(od.err?`<div class="panel" style="border-color:var(--danger)"><b style="color:var(--danger)">Problem</b><p class="body-text">${esc(od.err)}</p></div>`:'')+(gs?reviewPage(gs):empty('Nothing to show','The report came back empty.'))+`<p><button class="btn sm" data-act="od-refresh" ${od.loading?'disabled':''}>${od.loading?'Loading…':'Refresh numbers'}</button></p>`;window.scrollTo(0,y0);return}
+  if(d.tab==='pay'){const gs=d.sections.find(x=>x.kind==='pay'),y0=window.scrollY;L.innerHTML=tabs+(od.err?`<div class="panel" style="border-color:var(--danger)"><b style="color:var(--danger)">Problem</b><p class="body-text">${esc(od.err)}</p></div>`:'')+(gs?payPage(gs):empty('Nothing to show','The report came back empty.'))+`<p><button class="btn sm" data-act="od-refresh" ${od.loading?'disabled':''}>${od.loading?'Loading…':'Refresh numbers'}</button></p>`;window.scrollTo(0,y0);return}
   if(d.tab==='fkpi'){const gs=d.sections.find(x=>x.kind==='fkpi'),y0=window.scrollY;L.innerHTML=tabs+(od.err?`<div class="panel" style="border-color:var(--danger)"><b style="color:var(--danger)">Problem</b><p class="body-text">${esc(od.err)}</p></div>`:'')+(gs?kpiPage(gs,od.tab.startsWith('c-')?od.tab.slice(2):'today'):empty('Nothing to show','The report came back empty.'))+`<p><button class="btn sm" data-act="od-refresh" ${od.loading?'disabled':''}>${od.loading?'Loading…':'Refresh numbers'}</button></p>`;window.scrollTo(0,y0);return}
   if(d.tab==='cash'){const gs=d.sections.find(x=>x.kind==='cash'),y0=window.scrollY;L.innerHTML=tabs+(od.err?`<div class="panel" style="border-color:var(--danger)"><b style="color:var(--danger)">Problem</b><p class="body-text">${esc(od.err)}</p></div>`:'')+(gs?cashPage(gs):empty('Nothing to show','The report came back empty.'))+`<p><button class="btn sm" data-act="od-refresh" ${od.loading?'disabled':''}>${od.loading?'Loading…':'Refresh numbers'}</button></p>`;window.scrollTo(0,y0);return}
   if(d.tab==='salaries'){const gs=d.sections.find(x=>x.kind==='salaries'),y0=window.scrollY;L.innerHTML=tabs+(od.err?`<div class="panel" style="border-color:var(--danger)"><b style="color:var(--danger)">Problem</b><p class="body-text">${esc(od.err)}</p></div>`:'')+(gs?salariesPage(gs):empty('Nothing to show','The report came back empty.'))+`<p><button class="btn sm" data-act="od-refresh" ${od.loading?'disabled':''}>${od.loading?'Loading…':'Refresh numbers'}</button></p>`;window.scrollTo(0,y0);return}
@@ -4504,6 +4507,7 @@ function syncRefresh(){document.querySelectorAll('.syncbtn').forEach(b=>b.outerH
 
 /* ---------- Sales plan & KPIs (Odoo › Sales) ---------- */
 S.pol={m:'',edit:false,draft:null,rep:'',view:'dist',q:''};
+S.pay={m:''};
 const poSec=()=>((S.od.data&&S.od.data.sections)||[]).find(x=>x.kind==='policy');
 const poMon=m=>new Date(m+'-15T12:00:00Z').toLocaleDateString('en-GB',{month:'long',year:'numeric',timeZone:'UTC'});
 const poP=v=>Math.round(v||0)+'%';
