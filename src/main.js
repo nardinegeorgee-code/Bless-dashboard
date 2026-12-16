@@ -35,7 +35,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const rid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const isAdmin=()=>S.me&&S.me.role==='super_admin';
 const isCeo=()=>S.me&&S.me.role==='ceo';
-const GRANT=[['dash','Dashboards','Shopify, Odoo and Meta Ads together'],['shop','Shopify','Sales, funnel, products, customers'],['odoo','Odoo','Supply, sales, stock and finance'],['meta','Meta Ads','Facebook and Instagram ad results'],['act','Activity','Who used the hub and for how long'],['monitor','Team Monitor','Live status, apps, websites and activity of the team; nudge and clock out'],['monitor_screens','See screenshots','Screenshots and instant snapshots in the Team Monitor (needs Team Monitor)'],['sheet','Edit courier sheet','Add, change and delete orders in the courier sheet (Shopify profit)']];
+const GRANT=[['dash','Dashboards','Shopify, Odoo and Meta Ads together'],['shop','Shopify','Sales, funnel, products, customers'],['odoo','Odoo','Supply, sales, stock and finance'],['meta','Meta Ads','Facebook and Instagram ad results'],['act','Activity','Who used the hub and for how long'],['mkt','See the marketing plan','Read the yearly marketing plan: months, items, budget and results'],['mkt_edit','Edit the marketing plan','Fill in and change months, quarters, items and budget (customizing sections stays with the Super Admin)'],['monitor','Team Monitor','Live status, apps, websites and activity of the team; nudge and clock out'],['monitor_screens','See screenshots','Screenshots and instant snapshots in the Team Monitor (needs Team Monitor)'],['sheet','Edit courier sheet','Add, change and delete orders in the courier sheet (Shopify profit)']];
 const myReports=()=>(S.me&&Array.isArray(S.me.reports)?S.me.reports:[]);
 const odooAny=()=>myReports().some(k=>k==='odoo'||k.startsWith('odoo:'));
 const canSee=k=>(k==='odoo'&&!isAdmin()&&!isCeo()&&odooAny())||isAdmin()||(isCeo()&&['dash','shop','odoo','meta'].includes(k))||(!isCeo()&&myReports().includes(k))||(isCeo()&&k==='act'&&myReports().includes('act'));
@@ -274,7 +274,7 @@ function navItems(){
   if(isAdmin())return [['hub','Home'],['dash','Dashboards'],['monitor','Team Monitor'],['home','Team overview'],['send','Send instruction'],['content','All content'],['catalog','Catalogue'],['mkt','Marketing plan'],...qtNav(),['eval','Evaluation'],['team','Team by role'],['notes','Notifications',nu],['act','Activity'],['users','Users'],['priv','User privileges'],['map','Live map'],['game','Bless Game']];
   if(isCeo())return [['hub','Home'],['dash','Dashboards'],['mkt','Marketing plan'],['map','Live map'],...(myReports().includes('monitor')?[['monitor','Team Monitor']]:[]),...qtNav(),['catalog','Catalogue'],['game','Bless Game'],...(myReports().includes('act')?[['act','Activity']]:[])];
   const pending=myInstructions().filter(i=>!responded(i.id)).length;
-  const base=[['home','Instructions',pending],['shift','My shift'],...(myReports().includes('monitor')?[['monitor','Team Monitor']]:[]),...qtNav(),['uploads','My uploads'],['catalog','Catalogue'],['game','Bless Game'],['notes','Notifications',nu],['team','Team by role']];
+  const base=[['home','Instructions',pending],['shift','My shift'],...(myReports().some(r=>r==='mkt'||r==='mkt_edit')?[['mkt','Marketing plan']]:[]),...(myReports().includes('monitor')?[['monitor','Team Monitor']]:[]),...qtNav(),['uploads','My uploads'],['catalog','Catalogue'],['game','Bless Game'],['notes','Notifications',nu],['team','Team by role']];
   return hasGrants()?[...base,['hub','Reports'],...GRANT.filter(g=>['dash','act'].includes(g[0])&&myReports().includes(g[0])).map(g=>[g[0],g[1]])]:base;
 }
 function showApp(){
@@ -311,7 +311,7 @@ function mount(){
   if(qtRoutes.includes(S.route)&&!qtAllowed(S.route)){S.route=isAdmin()||isCeo()?'hub':'home';S.param=null}
   if(S.route==='stock'&&!stSee()){S.route=isAdmin()||isCeo()?'hub':'home'}
   if(S.route==='map'&&!isAdmin()&&!isCeo())S.route='home';
-  if(S.route==='mkt'&&!isAdmin()&&!isCeo())S.route='home';
+  if(S.route==='mkt'&&!isAdmin()&&!isCeo()&&!myReports().some(r=>r==='mkt'||r==='mkt_edit'))S.route='home';
   if(S.route==='monitor'&&!isAdmin()&&!myReports().includes('monitor'))S.route=isCeo()?'hub':'home';
   if(S.route==='shift'&&(isAdmin()||isCeo()))S.route='hub';
   if(isCeo()){if(!['hub','dash','shop','odoo','meta','catalog','game','stock','map','monitor','mkt',...qtRoutes].includes(S.route)&&!(S.route==='act'&&canSee('act')))S.route='hub'}
@@ -827,7 +827,7 @@ function prState(u){
   const have=new Set(Array.isArray(u.reports)?u.reports:[]),ceo=u.role==='ceo';
   const dash=ceo||have.has('dash'),odooAll=dash||have.has('odoo');
   const tab=t=>odooAll||have.has('odoo:'+t);
-  return {have,ceo,dash,odooAll,tab,quote:have.has('quote'),shop:dash||have.has('shop'),meta:dash||have.has('meta'),act:have.has('act'),sheet:have.has('sheet'),nTabs:PR_TABS.filter(tab).length};
+  return {have,ceo,dash,odooAll,tab,quote:have.has('quote'),shop:dash||have.has('shop'),meta:dash||have.has('meta'),act:have.has('act'),sheet:have.has('sheet'),mkt:ceo||have.has('mkt')||have.has('mkt_edit'),mktEdit:have.has('mkt_edit'),mon:have.has('monitor'),monShots:have.has('monitor_screens'),nTabs:PR_TABS.filter(tab).length};
 }
 // keep the stored list tidy: every tab ticked becomes plain 'odoo'
 function prNormal(set){
@@ -844,7 +844,7 @@ function prToggle(u,key,on){
   else on?set.add(key):set.delete(key);
   privSave(u.id,prNormal(set));
 }
-const PR_ICO={quotes:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h4"/>',quote:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h4"/>',dash:'<path d="M4 13h6V4H4zM14 20h6v-9h-6zM14 4v4h6V4zM4 20h6v-4H4z"/>',shop:'<path d="M5 8h14l-1.4 11.2a2 2 0 0 1-2 1.8H8.4a2 2 0 0 1-2-1.8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',meta:'<path d="M3 12c2-5 5-6 7-2s5 7 8 2 1-7-2-5-6 9-9 9-4-2-4-4z"/>',odoo:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',act:'<path d="M3 12h4l3 7 4-14 3 7h4"/>',sheet:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.500 4 4"/>',lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',ok:'<path d="m5 12 4 4 10-10"/>'};
+const PR_ICO={mkt:'<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1Z"/><path d="M15 9a3 3 0 0 1 0 6"/>',monitor:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',quotes:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h4"/>',quote:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h4"/>',dash:'<path d="M4 13h6V4H4zM14 20h6v-9h-6zM14 4v4h6V4zM4 20h6v-4H4z"/>',shop:'<path d="M5 8h14l-1.4 11.2a2 2 0 0 1-2 1.8H8.4a2 2 0 0 1-2-1.8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',meta:'<path d="M3 12c2-5 5-6 7-2s5 7 8 2 1-7-2-5-6 9-9 9-4-2-4-4z"/>',odoo:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',act:'<path d="M3 12h4l3 7 4-14 3 7h4"/>',sheet:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.500 4 4"/>',lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',ok:'<path d="m5 12 4 4 10-10"/>'};
 const prIco=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${PR_ICO[k]||''}</svg>`;
 function prSwitch(u,key,on,locked,title,desc,ico,warn){
   return `<label class="pr-sw${on?' on':''}${locked?' locked':''}${warn?' warn':''}"><span class="pr-ic">${prIco(ico)}</span><span class="pr-tx"><b>${title}</b><small>${desc}</small></span><input type="checkbox" data-pr="${u.id}" data-k="${key}" ${on?'checked':''} ${locked?'disabled':''}><i class="pr-tg" aria-hidden="true"></i></label>`;
@@ -854,7 +854,7 @@ function prCard(u){
   const chips=[];
   if(st.dash)chips.push(['Dashboards','dash']);else{if(st.shop)chips.push(['Shopify','shop']);if(st.meta)chips.push(['Meta Ads','meta'])}
   if(!st.dash&&st.nTabs)chips.push([st.odooAll?'Odoo: all tabs':`Odoo: ${st.nTabs} of ${PR_TABS.length} tabs`,'odoo']);
-  if(st.quote)chips.push(['Quotations','quote']);if(st.act)chips.push(['Activity','act']);if(st.sheet)chips.push(['Edits courier sheet','sheet']);
+  if(st.quote)chips.push(['Quotations','quote']);if(st.mktEdit)chips.push(['Edits marketing plan','mkt']);else if(st.mkt&&!st.ceo)chips.push(['Marketing plan','mkt']);if(st.mon)chips.push([st.monShots?'Team Monitor + screenshots':'Team Monitor','monitor']);if(st.act)chips.push(['Activity','act']);if(st.sheet)chips.push(['Edits courier sheet','sheet']);
   const total=3+PR_TABS.length+3,got=(st.shop?1:0)+(st.meta?1:0)+(st.dash?1:0)+st.nTabs+(st.act?1:0)+(st.sheet?1:0)+(st.quote?1:0);
   const pct=Math.round(got/total*100);
   const head=`<button type="button" class="pr-head" data-act="pr-open" data-id="${u.id}" aria-expanded="${open}">
@@ -887,6 +887,8 @@ function prCard(u){
     <div class="pr-sec"><h4>Quotations</h4><div class="pr-sws">${prSwitch(u,'quote',st.quote,false,'Create quotations','Make quotations for distributors and customers, send them for approval and convert approved ones to invoices. They see only their own.','quotes')}<div class="pr-info">${u.role==='finance'||u.role==='ceo'?'<b>Approves quotations</b> as '+(u.role==='finance'?'Finance':'CEO')+' and sees every quotation and invoice.':u.role==='warehouse'?'<b>Warehouse role:</b> sees the warehouse queue and moves orders from ready to transferred.':'Approvals are done by Finance, the CEO and the Super Admin. The Warehouse role prepares invoices.'}</div></div></div>
     <div class="pr-two"><div class="pr-sec"><h4>Team</h4><div class="pr-sws">${prSwitch(u,'act',st.act,false,'Activity','Who used the hub, when, on which device and for how long.','act')}</div></div>
     <div class="pr-sec"><h4>Editing rights <span class="w">can change data</span></h4><div class="pr-sws">${prSwitch(u,'sheet',st.sheet,false,'Edit courier sheet','Add, change and delete orders in the courier sheet (Shopify profit). Give this only to the person who manages deliveries.','sheet',true)}</div></div></div>
+    <div class="pr-two"><div class="pr-sec"><h4>Marketing plan</h4><div class="pr-sws">${prSwitch(u,'mkt',st.mkt,st.ceo||st.mktEdit,'See the marketing plan',st.ceo?'The CEO always sees it.':st.mktEdit?'Included with Edit.':'Read the yearly plan: months, items, budget and results.','mkt')}${prSwitch(u,'mkt_edit',st.mktEdit,false,'Edit the marketing plan','Fill in and change months, quarters, items, budget and results. Customizing sections stays with you.','mkt',true)}</div></div>
+    <div class="pr-sec"><h4>Team Monitor</h4><div class="pr-sws">${prSwitch(u,'monitor',st.mon,false,'Team Monitor','Live status, apps, websites and timelines of the team; nudge and clock out.','monitor')}${prSwitch(u,'monitor_screens',st.monShots,!st.mon,'See screenshots','Screenshots and instant snapshots (needs Team Monitor).','monitor',true)}</div></div></div>
     <div class="pr-fixed"><div><h4>${prIco('ok')}Always open to everyone</h4><ul>${PR_ALWAYS.map(([a,b])=>`<li><b>${a}</b><small>${b}</small></li>`).join('')}</ul></div><div><h4>${prIco('lock')}Super Admin only</h4><ul>${PR_ADMIN.map(([a,b])=>`<li><b>${a}</b><small>${b}</small></li>`).join('')}</ul></div></div>
   </div></section>`;
 }
