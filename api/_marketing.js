@@ -145,8 +145,10 @@ async function load(year) {
 export async function marketingApi(req, res) {
   const me = await getUser(req);
   if (!me) throw new HttpError(401, 'Please sign in again.');
-  const admin = me.role === 'super_admin';
-  if (!admin && me.role !== 'ceo') throw new HttpError(403, 'The marketing plan is for the Super Admin and the CEO.');
+  const admin = me.role === 'super_admin', grants = Array.isArray(me.reports) ? me.reports : [];
+  // Super Admin and anyone given "Edit the marketing plan" can change it; the CEO and "See the marketing plan" can read it.
+  const editor = admin || grants.includes('mkt_edit');
+  if (!editor && me.role !== 'ceo' && !grants.includes('mkt')) throw new HttpError(403, 'You do not have access to the marketing plan.');
   await ensure();
   const q = db();
 
@@ -157,10 +159,11 @@ export async function marketingApi(req, res) {
     // A year without its own setup uses the nearest year that has one (earlier first), else the defaults.
     let settings = row && row.data.settings;
     if (!settings) for (const y of [...years.filter((y) => y < year).reverse(), ...years.filter((y) => y > year)]) { const r2 = await load(y); if (r2 && r2.data.settings) { settings = { ...r2.data.settings, at: 0 }; break; } }
-    return res.json({ year, settings: settings || { ...DEFAULT_SETTINGS, at: 0 }, plan: row ? row.data : emptyPlan(), at: row ? Number(row.updated_at) : 0, by: row ? row.updated_by : '', years, canEdit: admin });
+    return res.json({ year, settings: settings || { ...DEFAULT_SETTINGS, at: 0 }, plan: row ? row.data : emptyPlan(), at: row ? Number(row.updated_at) : 0, by: row ? row.updated_by : '', years, canEdit: editor, canCustomize: admin });
   }
 
-  if (!admin) throw new HttpError(403, 'Only the Super Admin can change the marketing plan.');
+  if (!editor) throw new HttpError(403, 'You can read the marketing plan but not change it.');
+  if (!admin && (req.body || {}).action === 'settings') throw new HttpError(403, 'Only the Super Admin can customize sections, fields and budget categories.');
   const b = req.body || {}, year = yearOf(b.year), now = Date.now(), by = me.username || '';
   let plan;
   if (b.action === 'copy') {
