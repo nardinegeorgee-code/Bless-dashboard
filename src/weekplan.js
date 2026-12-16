@@ -4,8 +4,11 @@
 let H = { api: async () => ({}), esc: (s) => String(s ?? ''), toast: () => {}, route: () => '' };
 export function initWeekplan(h) { H = { ...H, ...h }; }
 
-const OBJ = [['reorder', 'Take the reorder', 'blue'], ['collect', 'Collect money', 'red'], ['slab', 'Push to the next slab', 'purple'], ['products', 'Add new products', 'green'], ['first', 'First order', 'teal'], ['winback', 'Win back', 'orange'], ['relation', 'Keep in touch', 'gray'], ['other', 'Other', 'gray']];
+const OBJ = [['reorder', 'إعادة الطلب', 'blue'], ['collect', 'تحصيل المستحقات', 'red'], ['slab', 'الوصول للشريحة التالية', 'purple'], ['products', 'إضافة منتجات جديدة', 'green'], ['first', 'أول طلبية', 'teal'], ['winback', 'استرجاع العميل', 'orange'], ['relation', 'متابعة وتواصل', 'gray'], ['other', 'أخرى', 'gray']];
 const OBJM = Object.fromEntries(OBJ.map(([k, l, c]) => [k, { l, c }]));
+const goalsOf = (o) => (Array.isArray(o) ? o : String(o || '').split(',')).filter((k) => OBJM[k]);
+const goalCls = (c) => (c === 'red' ? 'bad' : c === 'green' ? 'ok' : c === 'orange' ? 'warn' : 'info');
+const goalTags = (o) => (goalsOf(o).length ? goalsOf(o) : ['other']).map((k) => `<span class="kp-tag ${goalCls(OBJM[k].c)}" lang="ar" dir="rtl">${e(OBJM[k].l)}</span>`).join(' ');
 const STATUS = { none: ['Not started', ''], draft: ['Draft', ''], submitted: ['Waiting for approval', 'warn'], changes: ['Sent back for changes', 'bad'], approved: ['Approved', 'ok'] };
 const W = { me: null, err: '', week: '', who: '', view: 'person', group: 'day', data: null, actual: null, team: null, cust: null, found: null, form: null, cq: '', carea: '', far: null, open: new Set(), back: false, busy: false, settings: false };
 
@@ -102,11 +105,11 @@ function actualOf(v) {
   return '';
 }
 function visitCard(v, d, ro) {
-  const o = OBJM[v.objective] || OBJM.other, cm = d.comments.filter((c) => c.visit === v.id), open = W.open.has(v.id);
+  const cm = d.comments.filter((c) => c.visit === v.id), open = W.open.has(v.id);
   const edited = v.updatedBy && v.updatedBy !== v.user ? `<span class="kp-tag info">Changed by ${e(nameOf(v.updatedBy))}</span>` : '';
   const acts = ro ? '' : `<div class="wp-acts">${d.can.edit ? `<button class="btn sm ghost" data-wp="edit" data-v="${v.id}">Edit</button><select class="input sm" data-wpc="move" data-v="${v.id}" aria-label="Move to another day">${days(W.week).map((x) => `<option value="${x}" ${x === v.day ? 'selected' : ''}>${e(fD(x))}</option>`).join('')}</select><button class="btn sm ghost" data-wp="del" data-v="${v.id}">Delete</button>` : ''}${d.can.manage && W.me.me.role !== 'ceo' ? `<button class="btn sm ${v.joint === W.me.me.id ? '' : 'ghost'}" data-wp="join" data-v="${v.id}">${v.joint === W.me.me.id ? '✓ I\'ll join' : 'Join this visit'}</button>` : ''}<button class="btn sm ghost" data-wp="cm" data-v="${v.id}">💬 ${cm.length || ''}</button></div>`;
   return `<div class="wp-v"><div class="wp-vh"><div><b>${e(v.partner)}</b><div class="muted kp-s">${[v.cls ? 'Class ' + v.cls : '', v.zone, v.city].filter(Boolean).map(e).join(' · ')}${ro ? ' · ' + e(fD(v.day)) : ''}</div></div><div class="wp-exp"><span>Order <b>${M(v.expOrder)}</b></span><span>Cash <b>${M(v.expCollect)}</b></span></div></div>
-    <div>${tag(o.l, o.c === 'red' ? 'bad' : o.c === 'green' ? 'ok' : o.c === 'orange' ? 'warn' : 'info')}${v.joint ? ' ' + tag(v.joint === W.me.me.id ? 'You will join' : 'With ' + nameOf(v.joint), 'ok') : ''} ${edited}</div>
+    <div>${goalTags(v.objective)}${v.joint ? ' ' + tag(v.joint === W.me.me.id ? 'You will join' : 'With ' + nameOf(v.joint), 'ok') : ''} ${edited}</div>
     ${v.products ? `<div class="wp-line"><span>Push</span>${e(v.products)}</div>` : ''}${v.note ? `<div class="wp-line"><span>Note</span>${e(v.note)}</div>` : ''}${actualOf(v)}${acts}
     ${open ? `<div class="wp-cm">${cm.map((c) => `<div class="wp-c"><b>${e(nameOf(c.user))}</b> <span class="muted kp-s">${e(when(c.at))}</span><div>${e(c.body)}</div></div>`).join('')}${d.can.comment ? `<div class="wp-cadd"><input class="input" data-wpi="c${v.id}" placeholder="Comment on this visit"><button class="btn sm" data-wp="say" data-v="${v.id}">Send</button></div>` : ''}</div>` : ''}</div>`;
 }
@@ -160,11 +163,11 @@ function formHTML() {
   return `<section class="panel rv-card wp-form"><div class="rv-ch"><h2>${f.id ? 'Edit the visit' : 'Add a visit'}</h2></div>
     <label class="wp-l">Day</label>${seg('fday', f.day, days(W.week).map((dd) => [dd, fD(dd)]))}
     <label class="wp-l">Customer</label>${chosen}
-    <label class="wp-l">Main goal of the visit</label>${seg('fobj', f.objective, OBJ.map(([k, l]) => [k, l]))}
+    <label class="wp-l">Goals of the visit <span class="muted kp-s">(pick one or more) · <span lang="ar" dir="rtl">أهداف الزيارة</span></span></label><div class="seg wp-goals" role="group">${OBJ.map(([k, l]) => `<button type="button" class="${f.objective.includes(k) ? 'on' : ''}" data-wp="fobj" data-v="${k}" aria-pressed="${f.objective.includes(k)}" lang="ar" dir="rtl">${f.objective.includes(k) ? '✓ ' : ''}${e(l)}</button>`).join('')}</div>
     <div class="wp-two"><div><label class="wp-l">Order you expect (EGP, before VAT)</label><input class="input" type="number" min="0" step="100" data-wpi="expOrder" value="${f.expOrder || ''}" placeholder="0"></div><div><label class="wp-l">Cash you expect to collect (EGP)</label><input class="input" type="number" min="0" step="100" data-wpi="expCollect" value="${f.expCollect || ''}" placeholder="0"></div></div>
     <label class="wp-l">Products to push</label><input class="input" data-wpi="products" value="${e(f.products || '')}" placeholder="e.g. Argan leave-in 450, Shea 300 offer">
     <label class="wp-l">Note</label><textarea class="input" rows="2" data-wpi="note" placeholder="Anything the manager should know">${e(f.note || '')}</textarea>
-    <p class="wp-btns"><button class="btn" data-wp="save" ${f.customer ? '' : 'disabled'}>${f.id ? 'Save changes' : 'Add to the plan'}</button> <button class="btn ghost" data-wp="cancel">Cancel</button></p></section>`;
+    <p class="wp-btns"><button class="btn" data-wp="save" ${f.customer && f.objective.length ? '' : 'disabled'}>${f.id ? 'Save changes' : 'Add to the plan'}</button> <button class="btn ghost" data-wp="cancel">Cancel</button></p></section>`;
 }
 function drawForm() { const el = document.getElementById('wp-clist'); if (el) el.innerHTML = custList(); else draw(); }
 
@@ -203,12 +206,12 @@ document.addEventListener('click', (ev) => {
   if (a === 'person') { W.view = 'person'; W.who = v; W.form = null; W.cust = null; run(reload); return; }
   if (a === 'wk') { W.week = v; W.form = null; run(reload); return; }
   if (a === 'group') { W.group = v; draw(); return; }
-  if (a === 'add') { W.form = { day: v || days(W.week).find((x) => x >= (W.me.today || '')) || days(W.week)[0], objective: 'reorder', customer: null }; W.cq = ''; W.carea = ''; W.found = null; draw(); loadCust(); document.querySelector('.wp-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-  if (a === 'edit') { const x = d.visits.find((y) => y.id === +v); if (!x) return; W.form = { id: x.id, day: x.day, objective: x.objective, customer: { id: x.partnerId, name: x.partner, city: x.city, zone: x.zone, cls: x.cls }, expOrder: x.expOrder, expCollect: x.expCollect, products: x.products, note: x.note }; draw(); document.querySelector('.wp-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (a === 'add') { W.form = { day: v || days(W.week).find((x) => x >= (W.me.today || '')) || days(W.week)[0], objective: ['reorder'], customer: null }; W.cq = ''; W.carea = ''; W.found = null; draw(); loadCust(); document.querySelector('.wp-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (a === 'edit') { const x = d.visits.find((y) => y.id === +v); if (!x) return; W.form = { id: x.id, day: x.day, objective: goalsOf(x.objective), customer: { id: x.partnerId, name: x.partner, city: x.city, zone: x.zone, cls: x.cls }, expOrder: x.expOrder, expCollect: x.expCollect, products: x.products, note: x.note }; draw(); document.querySelector('.wp-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (a === 'fday') { W.form.day = v; draw(); return; }
-  if (a === 'fobj') { W.form.objective = v; draw(); return; }
+  if (a === 'fobj') { const g = W.form.objective; W.form.objective = g.includes(v) ? g.filter((k) => k !== v) : [...g, v]; draw(); return; }
   if (a === 'carea') { W.carea = v; draw(); return; }
-  if (a === 'pick') { const x = [...((W.cust && W.cust.list) || []), ...((W.found && W.found.list) || [])].find((y) => String(y.id) === v); if (!x) return; W.form.customer = x; if (!W.form.expOrder && x.avgOrder) W.form.expOrder = x.avgOrder; if (!W.form.expCollect && x.overdue) { W.form.expCollect = x.overdue; if (W.form.objective === 'reorder') W.form.objective = 'collect'; } draw(); return; }
+  if (a === 'pick') { const x = [...((W.cust && W.cust.list) || []), ...((W.found && W.found.list) || [])].find((y) => String(y.id) === v); if (!x) return; W.form.customer = x; if (!W.form.expOrder && x.avgOrder) W.form.expOrder = x.avgOrder; if (!W.form.expCollect && x.overdue) { W.form.expCollect = x.overdue; if (!W.form.objective.includes('collect')) W.form.objective = [...W.form.objective, 'collect']; } draw(); return; }
   if (a === 'unpick') { W.form.customer = null; draw(); return; }
   if (a === 'cancel') { W.form = null; draw(); return; }
   if (a === 'save') { const f = W.form; run(async () => { if (f.id) await post({ action: 'update', id: f.id, day: f.day, objective: f.objective, expOrder: f.expOrder, expCollect: f.expCollect, products: f.products, note: f.note }); else await post({ action: 'add', user: W.who, week: W.week, day: f.day, customer: f.customer, objective: f.objective, expOrder: f.expOrder, expCollect: f.expCollect, products: f.products, note: f.note }); W.form = null; H.toast(f.id ? 'Visit saved' : 'Visit added'); await reload(); }); return; }

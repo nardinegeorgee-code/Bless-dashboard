@@ -193,7 +193,9 @@ export async function weekplanApi(req, res) {
   const b = req.body || {}, act = String(b.action || ''), now = Date.now();
   const names = new Map((await people(q)).map((x) => [x.id, x.username])), who = (id) => names.get(id) || 'someone';
   const loadVisit = async (id) => { const v = (await q`SELECT v.*, w.status, w.user_id AS owner, w.week FROM wp_visits v JOIN wp_weeks w ON w.id = v.week_id WHERE v.id = ${Number(id) || 0}`)[0]; if (!v) throw new HttpError(404, 'That visit is gone. Refresh the page.'); return v; };
-  const fields = (x) => ({ objective: OBJECTIVES.includes(x.objective) ? x.objective : 'other', expOrder: money(x.expOrder), expCollect: money(x.expCollect), products: txt(x.products, 400), note: txt(x.note, 1000) });
+  // goals: one or several (stored comma-separated in the objective column)
+  const goals = (o) => { const a = (Array.isArray(o) ? o : String(o || '').split(',')).map((k) => String(k).trim()).filter((k) => OBJECTIVES.includes(k)); return [...new Set(a)].join(',') || 'other'; };
+  const fields = (x) => ({ objective: goals(x.objective), expOrder: money(x.expOrder), expCollect: money(x.expCollect), products: txt(x.products, 400), note: txt(x.note, 1000) });
   const touchWeek = (id) => q`UPDATE wp_weeks SET updated_at = ${now} WHERE id = ${id}`;
 
   if (act === 'assign') {
