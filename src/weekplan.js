@@ -12,7 +12,7 @@ const goalTags = (o) => (goalsOf(o).length ? goalsOf(o) : ['other']).map((k) => 
 const STATUS = { none: ['Not started · لم تبدأ', ''], draft: ['Draft · مسودة', ''], submitted: ['Waiting for approval · في انتظار الاعتماد', 'warn'], changes: ['Sent back for changes · مطلوب تعديل', 'bad'], approved: ['Approved · معتمدة', 'ok'] };
 /** A heading in English and Arabic. */
 const bi = (en, ar) => `${e(en)} · <span class="wp-ar" lang="ar" dir="rtl">${e(ar)}</span>`;
-const W = { me: null, err: '', week: '', who: '', view: 'person', group: 'day', data: null, actual: null, team: null, cust: null, found: null, form: null, res: null, cq: '', carea: '', far: null, open: new Set(), back: false, busy: false, settings: false };
+const W = { an: { weeks: 8, who: '', ex: true, data: null, busy: false }, me: null, err: '', week: '', who: '', view: 'person', group: 'day', data: null, actual: null, team: null, cust: null, found: null, form: null, res: null, cq: '', carea: '', far: null, open: new Set(), back: false, busy: false, settings: false };
 
 /* ---------- small helpers ---------- */
 const e = (s) => H.esc(s);
@@ -46,6 +46,7 @@ export async function wpEnter() {
   await reload();
 }
 async function reload() {
+  if (W.view === 'analysis') { await loadAnalysis(); return; }
   if (W.view === 'team') { W.team = await H.api('GET', '/api/data?wp=team&week=' + W.week).catch((err) => ({ err: err.message, rows: [] })); draw(); return; }
   if (!W.who) { draw(); return; }
   W.data = await H.api('GET', `/api/data?wp=week&user=${encodeURIComponent(W.who)}&week=${W.week}`).catch((err) => ({ err: err.message }));
@@ -202,6 +203,69 @@ function formHTML() {
 }
 function drawForm() { const el = document.getElementById('wp-clist'); if (el) el.innerHTML = custList(); else draw(); }
 
+/* ---------- analysis: the plan against what happened ---------- */
+const pc = (a, b) => (b ? Math.round((a / b) * 100) + '%' : '–');
+const tone = (a, b, good, ok) => { if (!b) return ''; const r = a / b; return r >= good ? 'kp-ok' : r >= ok ? 'kp-warn' : 'kp-bad'; };
+const bar = (a, b, cls = '') => `<span class="wp-bar ${cls}"><i style="width:${b ? Math.min(100, Math.round((a / b) * 100)) : 0}%"></i></span>`;
+async function loadAnalysis() {
+  W.an.busy = true; draw();
+  W.an.data = await H.api('GET', '/api/data?wp=analysis&weeks=' + W.an.weeks).catch((err) => ({ err: err.message }));
+  W.an.busy = false; draw();
+}
+function analysisView() {
+  const A = W.an, D = A.data;
+  const ctl = `<div class="kp-bar">${seg('anw', A.weeks, [[4, 'Last 4 weeks · آخر ٤ أسابيع'], [8, 'Last 8 weeks · آخر ٨ أسابيع'], [12, 'Last 12 weeks · آخر ١٢ أسبوع']])}${D && D.people ? seg('anp', A.who, [['', 'Everyone · الكل'], ...D.people.map((p) => [p.id, p.name])]) : ''}<label class="wp-chk"><input type="checkbox" data-wpc="anex" ${A.ex ? 'checked' : ''}> ${bi('Include examples', 'إظهار الأمثلة')}</label></div>`;
+  if (!D || A.busy) return ctl + '<div class="empty"><b>Reading the plans…</b></div>';
+  if (D.err) return ctl + `<p class="rv-warn">${e(D.err)}</p>`;
+  const T = D.today, name = (id) => (D.names && D.names[id]) || 'someone';
+  const WK = new Map(D.weeks.filter((w) => A.ex || !w.ex).map((w) => [w.id, w]));
+  const mine = (w) => w && (!A.who || w.user === A.who);
+  const weeks = [...WK.values()].filter(mine);
+  const V = D.visits.map(([wid, day, partner, area, obj, eo, ec, rs, ro, rc, note, joint]) => ({ w: WK.get(wid), day, partner, area, goals: String(obj || 'other').split(',').filter(Boolean), eo, ec, rs, ro, rc, note, joint })).filter((v) => mine(v.w));
+  const due = V.filter((v) => v.day <= T), withRes = due.filter((v) => v.rs), done = due.filter((v) => v.rs === 'done');
+  const backs = D.backs.filter(([wid]) => WK.has(wid) && mine(WK.get(wid)));
+  const sent = weeks.filter((w) => w.sub), onTime = sent.filter((w) => w.sub <= w.due), approved = weeks.filter((w) => w.status === 'approved');
+  const backWeeks = new Set(backs.map((b) => b[0])), firstTime = approved.filter((w) => !backWeeks.has(w.id));
+  const sum2 = (a, f) => a.reduce((x, v) => x + (f(v) || 0), 0);
+  const eo = sum2(due, (v) => v.eo), ao = sum2(withRes, (v) => v.ro), ec = sum2(due, (v) => v.ec), ac = sum2(withRes, (v) => v.rc);
+  const tiles = `<div class="rv-tiles sm">${tile('Plans on time · الخطط في الميعاد', pc(onTime.length, sent.length), `${onTime.length} of ${sent.length} sent`, tone(onTime.length, sent.length, 0.9, 0.7))}${tile('Approved first time · اعتماد من أول مرة', pc(firstTime.length, approved.length), `${backs.length} sent back`)}${tile('Results written · النتائج المكتوبة', pc(withRes.length, due.length), `${withRes.length} of ${due.length} visits due`, tone(withRes.length, due.length, 0.9, 0.6))}${tile('Visits done · الزيارات المنفذة', pc(done.length, withRes.length), `${withRes.length - done.length} not done or postponed`, tone(done.length, withRes.length, 0.85, 0.7))}${tile('Orders vs expected · الطلبيات مقابل المتوقع', pc(ao, eo), `${M(ao)} of ${M(eo)}`, tone(ao, eo, 0.9, 0.7))}${tile('Cash vs expected · التحصيل مقابل المتوقع', pc(ac, ec), `${M(ac)} of ${M(ec)}`, tone(ac, ec, 0.9, 0.7))}</div>`;
+  const ppl = D.people.filter((p) => !A.who || p.id === A.who);
+  const perRows = ppl.map((p) => {
+    const ws = weeks.filter((w) => w.user === p.id), vs = due.filter((v) => v.w.user === p.id), rs = vs.filter((v) => v.rs), dn = rs.filter((v) => v.rs === 'done');
+    const s1 = ws.filter((w) => w.sub), ot = s1.filter((w) => w.sub <= w.due).length, bk = backs.filter((b) => WK.get(b[0]).user === p.id).length;
+    const e1 = sum2(vs, (v) => v.eo), a1 = sum2(rs, (v) => v.ro), e2 = sum2(vs, (v) => v.ec), a2 = sum2(rs, (v) => v.rc);
+    return `<tr class="kp-row" data-wp="anp" data-v="${e(p.id)}"><td><b>${e(p.name)}</b><div class="muted kp-s">${p.role === 'district_manager' ? 'District manager' : 'Salesperson'}</div></td><td class="num ${tone(ot, s1.length, 0.9, 0.7)}">${ot} / ${s1.length}</td><td class="num">${bk || '–'}</td><td class="num">${V.filter((v) => v.w.user === p.id).length}</td><td class="num ${tone(rs.length, vs.length, 0.9, 0.6)}">${pc(rs.length, vs.length)}</td><td class="num ${tone(dn.length, rs.length, 0.85, 0.7)}">${pc(dn.length, rs.length)}</td><td class="num">${M(a1)} <span class="muted">/ ${M(e1)}</span><br>${bar(a1, e1)}</td><td class="num ${tone(a1, e1, 0.9, 0.7)}">${pc(a1, e1)}</td><td class="num">${M(a2)} <span class="muted">/ ${M(e2)}</span><br>${bar(a2, e2)}</td><td class="num ${tone(a2, e2, 0.9, 0.7)}">${pc(a2, e2)}</td></tr>`;
+  }).join('');
+  const per = `<section class="panel rv-card"><div class="rv-ch"><h2>${bi('Each person', 'كل شخص')}</h2></div><p class="kp-intro">Only visits whose day has come count for results and money. Click a person to see only them.</p><div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Person</th><th class="num">Plans on time</th><th class="num">Sent back</th><th class="num">Visits planned</th><th class="num">Results written</th><th class="num">Visits done</th><th class="num">Orders: actual / expected</th><th class="num">%</th><th class="num">Cash: actual / expected</th><th class="num">%</th></tr></thead><tbody>${perRows || '<tr><td colspan="10" class="muted">No plans in this period.</td></tr>'}</tbody></table></div></section>`;
+  // by week (trend)
+  const wkList = [...new Set(weeks.map((w) => w.week))].sort();
+  const maxO = Math.max(1, ...wkList.map((k) => Math.max(sum2(due.filter((v) => v.w.week === k), (v) => v.eo), sum2(withRes.filter((v) => v.w.week === k), (v) => v.ro))));
+  const trend = `<section class="panel rv-card"><div class="rv-ch"><h2>${bi('Week by week', 'أسبوع بأسبوع')}</h2></div><div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Week</th><th class="num">Plans</th><th class="num">Visits</th><th class="num">Done</th><th>Orders: expected ░ / actual █</th><th class="num">Cash: actual / expected</th></tr></thead><tbody>${wkList.map((k) => {
+    const ws = weeks.filter((w) => w.week === k), vs = V.filter((v) => v.w.week === k), du = due.filter((v) => v.w.week === k), rs = du.filter((v) => v.rs), dn = rs.filter((v) => v.rs === 'done');
+    const e1 = sum2(du, (v) => v.eo), a1 = sum2(rs, (v) => v.ro);
+    return `<tr><td><b>${e(fD(k))}</b>${k > T ? ' ' + tag('Planned', 'info') : k === weekOf(T) ? ' ' + tag('This week', 'info') : ''}</td><td class="num">${ws.length}</td><td class="num">${vs.length}</td><td class="num">${rs.length ? pc(dn.length, rs.length) : '–'}</td><td><div class="wp-tr"><span class="wp-tre" style="width:${Math.round((e1 / maxO) * 100)}%"></span><span class="wp-tra" style="width:${Math.round((a1 / maxO) * 100)}%"></span></div><span class="muted kp-s">${M(a1)} / ${M(e1)}</span></td><td class="num">${M(sum2(rs, (v) => v.rc))} <span class="muted">/ ${M(sum2(du, (v) => v.ec))}</span></td></tr>`;
+  }).join('')}</tbody></table></div></section>`;
+  // by goal
+  const goalRows = OBJ.map(([k, l]) => { const vs = due.filter((v) => v.goals.includes(k)); if (!vs.length) return ''; const rs = vs.filter((v) => v.rs), dn = rs.filter((v) => v.rs === 'done'), e1 = sum2(vs, (v) => v.eo), a1 = sum2(rs, (v) => v.ro), e2 = sum2(vs, (v) => v.ec), a2 = sum2(rs, (v) => v.rc);
+    return `<tr><td lang="ar" dir="rtl" style="text-align:right">${e(l)}</td><td class="num">${vs.length}</td><td class="num ${tone(dn.length, rs.length, 0.85, 0.7)}">${pc(dn.length, rs.length)}</td><td class="num">${M(a1)} <span class="muted">/ ${M(e1)}</span></td><td class="num ${tone(a1, e1, 0.9, 0.7)}">${pc(a1, e1)}</td><td class="num">${M(a2)} <span class="muted">/ ${M(e2)}</span></td><td class="num ${tone(a2, e2, 0.9, 0.7)}">${pc(a2, e2)}</td></tr>`; }).join('');
+  const goals = `<section class="panel rv-card"><div class="rv-ch"><h2>${bi('By goal', 'حسب الهدف')}</h2></div><p class="kp-intro">A visit with several goals counts under each of them.</p><div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Goal · الهدف</th><th class="num">Visits</th><th class="num">Done</th><th class="num">Orders</th><th class="num">%</th><th class="num">Cash</th><th class="num">%</th></tr></thead><tbody>${goalRows || '<tr><td colspan="7" class="muted">No visits yet.</td></tr>'}</tbody></table></div></section>`;
+  // by area
+  const areas = new Map(); for (const v of due) { const k = v.area || 'No area'; if (!areas.has(k)) areas.set(k, []); areas.get(k).push(v); }
+  const areaRows = [...areas.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 20).map(([k, vs]) => { const rs = vs.filter((v) => v.rs), dn = rs.filter((v) => v.rs === 'done'), e1 = sum2(vs, (v) => v.eo), a1 = sum2(rs, (v) => v.ro); return `<tr><td><b>${e(k)}</b></td><td class="num">${vs.length}</td><td class="num">${new Set(vs.map((v) => v.partner)).size}</td><td class="num ${tone(dn.length, rs.length, 0.85, 0.7)}">${pc(dn.length, rs.length)}</td><td class="num">${M(a1)} <span class="muted">/ ${M(e1)}</span></td><td class="num ${tone(a1, e1, 0.9, 0.7)}">${pc(a1, e1)}</td></tr>`; }).join('');
+  const area = `<section class="panel rv-card"><div class="rv-ch"><h2>${bi('By area', 'حسب المنطقة')}</h2></div><div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Area · المنطقة</th><th class="num">Visits</th><th class="num">Customers</th><th class="num">Done</th><th class="num">Orders</th><th class="num">%</th></tr></thead><tbody>${areaRows || '<tr><td colspan="6" class="muted">No visits yet.</td></tr>'}</tbody></table></div></section>`;
+  // why visits did not happen
+  const fails = due.filter((v) => v.rs === 'missed' || v.rs === 'moved').sort((a, b) => (a.day < b.day ? 1 : -1));
+  const why = `<section class="panel rv-card"><div class="rv-ch"><h2>${bi('Why visits did not happen', 'أسباب عدم تنفيذ الزيارات')}</h2></div><p class="kp-intro">${fails.filter((v) => v.rs === 'missed').length} not visited · ${fails.filter((v) => v.rs === 'moved').length} postponed. Latest first.</p>${fails.slice(0, 12).map((v) => `<div class="wp-c">${tag(RES[v.rs][0] + ' · ' + RES[v.rs][1], RES[v.rs][2])} <b>${e(v.partner)}</b> <span class="muted kp-s">${e(name(v.w.user))} · ${e(fD(v.day))}${v.area ? ' · ' + e(v.area) : ''}</span>${v.note ? `<div dir="auto">${e(v.note)}</div>` : ''}</div>`).join('') || '<p class="muted">Every visit with a result happened. 👍</p>'}</section>`;
+  // managers
+  const mgrIds = [...new Set(weeks.filter((w) => w.by).map((w) => w.by))];
+  const mgrRows = mgrIds.map((m) => { const dec = weeks.filter((w) => w.by === m && w.at > w.sub && w.sub), hrs = dec.length ? sum2(dec, (w) => (w.at - w.sub) / 3600000) / dec.length : null; const cm = D.comments.filter(([wid, , uid]) => uid === m && WK.has(wid) && mine(WK.get(wid)) && WK.get(wid).user !== m); const bk = backs.filter((b) => b[1] === m).length;
+    return `<tr><td><b>${e(name(m))}</b></td><td class="num">${weeks.filter((w) => w.by === m && w.status === 'approved').length}</td><td class="num">${bk || '–'}</td><td class="num">${hrs === null ? '–' : hrs < 1 ? 'under 1 h' : Math.round(hrs) + ' h'}</td><td class="num">${cm.filter((c) => c[1]).length}</td><td class="num">${cm.filter((c) => c[4]).length}</td><td class="num">${cm.filter((c) => !c[1] && !c[4]).length}</td></tr>`; }).join('');
+  const waiting = weeks.filter((w) => w.status === 'submitted').length;
+  const mgr = `<section class="panel rv-card"><div class="rv-ch"><h2>${bi('Managers', 'المديرين')}</h2></div><p class="kp-intro">How fast plans are approved and how much feedback each manager gives. ${waiting ? `<b>${waiting} plan${waiting === 1 ? '' : 's'} waiting for approval now.</b>` : ''}</p><div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Manager</th><th class="num">Approved</th><th class="num">Sent back</th><th class="num">Time to decide</th><th class="num">Comments on visits</th><th class="num">On day reports</th><th class="num">On weeks</th></tr></thead><tbody>${mgrRows || '<tr><td colspan="7" class="muted">No decisions yet.</td></tr>'}</tbody></table></div></section>`;
+  const exNote = A.ex && D.weeks.some((w) => w.ex) ? `<p class="rv-warn">${bi('Sample plans are included', 'الأمثلة محسوبة')}: untick “Include examples” to see only real plans.</p>` : '';
+  return `${ctl}${exNote}${tiles}${per}${trend}${goals}${area}${why}${mgr}`;
+}
+
 /* ---------- settings (Super Admin) ---------- */
 function settingsView() {
   const m = W.me; if (!m.admin) return '';
@@ -219,12 +283,12 @@ function page() {
   const m = W.me; if (!m) return '';
   const wkLabel = `${fD(W.week)} – ${fD(addD(W.week, 5))}`, cur = weekOf(m.today || cairoToday());
   const people = m.people.filter((p) => p.id !== m.me.id), self = m.people.find((p) => p.id === m.me.id);
-  const tabs = m.canManage || m.me.role === 'ceo' ? seg('who', W.settings ? 'settings' : W.view === 'team' ? 'team' : W.who, [['team', 'Team'], ...(self ? [[self.id, 'My plan']] : []), ...people.map((p) => [p.id, p.name]), ...(m.admin ? [['settings', 'Settings']] : [])]) : '';
-  const body = W.settings ? settingsView() : W.view === 'team' ? teamView() : personView();
-  const title = W.settings ? 'Settings' : W.view === 'team' ? 'Team' : W.who === m.me.id ? 'My plan' : nameOf(W.who) + '’s plan';
+  const tabs = m.canManage || m.me.role === 'ceo' ? seg('who', W.settings ? 'settings' : W.view === 'team' || W.view === 'analysis' ? W.view : W.who, [['team', 'Team'], ['analysis', 'Analysis · التحليل'], ...(self ? [[self.id, 'My plan']] : []), ...people.map((p) => [p.id, p.name]), ...(m.admin ? [['settings', 'Settings']] : [])]) : '';
+  const body = W.settings ? settingsView() : W.view === 'analysis' ? analysisView() : W.view === 'team' ? teamView() : personView();
+  const title = W.settings ? 'Settings' : W.view === 'analysis' ? 'Analysis' : W.view === 'team' ? 'Team' : W.who === m.me.id ? 'My plan' : nameOf(W.who) + '’s plan';
   return `<div class="rvw wpw"><div class="head"><div><h1>${bi('Weekly plan', 'الخطة الأسبوعية')}</h1><p>${m.canManage ? 'Plan your own visits, then check and approve your salespeople\'s weeks.' : 'Plan next week\'s visits by Thursday night: who you will visit, the order and the cash you expect.'}</p></div></div>
     ${tabs ? `<div class="kp-bar wp-who">${tabs}</div>` : ''}
-    ${W.settings ? '' : `<div class="kp-bar wp-wk"><button class="btn sm ghost" data-wp="wk" data-v="${addD(W.week, -7)}">←</button><b>${e(wkLabel)}</b><button class="btn sm ghost" data-wp="wk" data-v="${addD(W.week, 7)}">→</button>${W.week === cur ? tag('This week', 'info') : W.week === addD(cur, 7) ? tag('Next week', 'info') : ''}<span class="muted kp-s">${e(title)}</span></div>`}
+    ${W.settings || W.view === 'analysis' ? '' : `<div class="kp-bar wp-wk"><button class="btn sm ghost" data-wp="wk" data-v="${addD(W.week, -7)}">←</button><b>${e(wkLabel)}</b><button class="btn sm ghost" data-wp="wk" data-v="${addD(W.week, 7)}">→</button>${W.week === cur ? tag('This week', 'info') : W.week === addD(cur, 7) ? tag('Next week', 'info') : ''}<span class="muted kp-s">${e(title)}</span></div>`}
     ${body}</div>`;
 }
 
@@ -234,9 +298,12 @@ const post = (body) => H.api('POST', '/api/data?wp=1', body);
 document.addEventListener('click', (ev) => {
   const b = ev.target.closest && ev.target.closest('[data-wp]'); if (!b || H.route() !== 'wplan' || !document.querySelector('.wpw')) return;
   const a = b.dataset.wp, v = b.dataset.v, d = W.data;
+  if (a === 'who' && v === 'analysis') { W.settings = false; W.view = 'analysis'; W.form = null; if (!W.an.data) run(loadAnalysis); else draw(); return; }
   if (a === 'who') { W.settings = v === 'settings'; if (!W.settings) { W.view = v === 'team' ? 'team' : 'person'; if (v !== 'team') W.who = v; } W.form = null; W.cust = null; W.back = false; if (W.settings) draw(); else run(reload); return; }
   if (a === 'person') { W.view = 'person'; W.who = v; W.form = null; W.cust = null; run(reload); return; }
   if (a === 'wk') { W.week = v; W.form = null; W.res = null; run(reload); return; }
+  if (a === 'anw') { W.an.weeks = +v; run(loadAnalysis); return; }
+  if (a === 'anp') { W.an.who = W.an.who === v ? '' : v; draw(); window.scrollTo(0, 0); return; }
   if (a === 'group') { W.group = v; draw(); return; }
   if (a === 'add') { W.form = { day: v || days(W.week).find((x) => x >= (W.me.today || '')) || days(W.week)[0], objective: ['reorder'], customer: null }; W.cq = ''; W.carea = ''; W.found = null; draw(); loadCust(); document.querySelector('.wp-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (a === 'edit') { const x = d.visits.find((y) => y.id === +v); if (!x) return; W.form = { id: x.id, day: x.day, objective: goalsOf(x.objective), customer: { id: x.partnerId, name: x.partner, city: x.city, zone: x.zone, cls: x.cls }, area: x.zone || x.city || '', expOrder: x.expOrder, expCollect: x.expCollect, products: x.products, note: x.note }; draw(); document.querySelector('.wp-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
@@ -277,6 +344,7 @@ document.addEventListener('input', (ev) => {
   if (W.res && (k === 'rorder' || k === 'rcash')) W.res[k === 'rorder' ? 'order' : 'cash'] = Math.max(0, Math.round(Number(t.value) || 0));
 });
 document.addEventListener('change', (ev) => {
+  const t0 = ev.target; if (t0 && t0.dataset && t0.dataset.wpc === 'anex') { W.an.ex = t0.checked; draw(); return; }
   const t = ev.target; if (!t || !t.dataset || t.dataset.wpc !== 'move' || H.route() !== 'wplan') return;
   run(async () => { await post({ action: 'update', id: +t.dataset.v, day: t.value }); H.toast('Moved to ' + fD(t.value)); await reload(); });
 });
