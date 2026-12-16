@@ -1,0 +1,263 @@
+/* Marketing plan (route "mkt"): one plan per year → 4 quarters → 12 months.
+ * Each month: idea of the month, occasion, hero product, activations, branding, facelift, content,
+ * offers & promotions (items with owner, due date, status, planned and actual cost), budget, KPIs, results.
+ * Super Admin edits, CEO reads. Server: api/_marketing.js through /api/data?mk=... Styles are prefixed .mk-. */
+let H = { api: async () => ({}), esc: (s) => String(s ?? ''), users: () => [], route: () => '', toast: () => {}, canEdit: () => false };
+export function initMarketing(h) { H = { ...H, ...h }; }
+
+const SECS = [
+  ['activations', 'Activations', 'Events, in-store days, sampling, pop-ups, influencer meetups, collaborations'],
+  ['branding', 'Branding', 'Brand look, campaigns, identity, partnerships, PR'],
+  ['facelift', 'Facelift', 'Packaging, shelf and POSM refresh, store and website facelifts'],
+  ['content', 'Content', 'Shoots, reels, posts, UGC, blogs, the content calendar'],
+  ['offers', 'Offers & promotions', 'Bundles, discounts, gifts with purchase, trade deals'],
+];
+const ST = { idea: ['Idea', 'mk-s-idea'], planned: ['Planned', 'mk-s-plan'], progress: ['In progress', 'mk-s-prog'], done: ['Done', 'mk-s-done'], cancelled: ['Cancelled', 'mk-s-canc'] };
+const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const mk2 = (n) => String(n).padStart(2, '0');
+const qOf = (m) => Math.ceil(m / 3);
+
+const M = { year: new Date().getFullYear(), data: null, err: '', busy: false, view: 'board', m: null, q: null, draft: null, dirty: false, saving: false, products: null, open: {} };
+const e = (s) => H.esc(s);
+const int = (v) => Math.round(v || 0).toLocaleString('en-US');
+const egp = (v) => (v ? 'EGP ' + int(v) : '–');
+const sum = (a, f) => a.reduce((x, v) => x + (Number(f ? f(v) : v) || 0), 0);
+const clone = (o) => JSON.parse(JSON.stringify(o || {}));
+const edit = () => !!(M.data && M.data.canEdit);
+const plan = () => (M.data && M.data.plan) || { year: {}, quarters: {}, months: {} };
+const month = (m) => plan().months[mk2(m)] || {};
+const items = (mo) => SECS.flatMap(([k]) => (mo[k] || []).map((x) => ({ ...x, sec: k })));
+const cost = (mo) => sum(items(mo), (x) => x.cost), spent = (mo) => sum(items(mo), (x) => x.spent);
+const mBudget = (mo) => mo.budget || cost(mo), mSpent = (mo) => mo.actual || spent(mo);
+const when = (ms) => (ms ? new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' }) : '');
+const fDate = (d) => (d ? new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '');
+const card = (title, body, extra = '', note = '', cls = '') => `<section class="panel rv-card mk-card ${cls}"><div class="rv-ch"><h2>${title}</h2>${extra}</div>${body}${note ? `<p class="rv-note">${note}</p>` : ''}</section>`;
+const tile = (l, v, sub, cls = '') => `<div class="rv-tile ${cls}"><span class="rv-tl">${e(l)}</span><b class="rv-tv">${v}</b>${sub ? `<span class="rv-ts">${sub}</span>` : ''}</div>`;
+const nowYM = () => { const d = new Date(Date.now() + 2 * 3600000); return [d.getUTCFullYear(), d.getUTCMonth() + 1]; };
+
+/* ---------- loading and saving ---------- */
+async function load(year) {
+  M.busy = true; M.err = ''; draw();
+  try { M.data = await H.api('GET', '/api/data?mk=get&year=' + (year || M.year)); M.year = M.data.year; } catch (err) { M.err = err.message; }
+  M.busy = false; draw();
+}
+async function loadProducts() {
+  if (M.products) return; M.products = [];
+  try { const c = await H.api('GET', '/api/odoo?catalog=1', null, 60000); M.products = [...new Set((c.items || []).map((x) => x.name).filter(Boolean))].sort(); draw(); } catch (err) { /* the list is only a helper */ }
+}
+async function save() {
+  if (!M.draft || M.saving) return;
+  const part = M.view, body = { action: part, year: M.year, data: M.draft, at: M.draft.at || 0 };
+  if (part === 'month') body.m = M.m; if (part === 'quarter') body.q = M.q;
+  M.saving = true; draw();
+  try {
+    const r = await H.api('POST', '/api/data?mk=1', body);
+    M.data = { ...M.data, plan: r.plan, at: r.at, by: r.by, years: [...new Set([...(M.data.years || []), M.year])].sort() };
+    M.draft = clone(part === 'month' ? month(M.m) : part === 'quarter' ? plan().quarters['Q' + M.q] : plan().year);
+    M.dirty = false; H.toast('Saved.');
+  } catch (err) { H.toast(err.message); }
+  M.saving = false; draw();
+}
+function leaveOk() { return !M.dirty || confirm('You have changes that are not saved. Leave without saving?'); }
+function open(view, n) {
+  if (!leaveOk()) return;
+  M.view = view; M.dirty = false;
+  if (view === 'month') { M.m = n; M.draft = clone(month(n)); }
+  else if (view === 'quarter') { M.q = n; M.draft = clone(plan().quarters['Q' + n]); }
+  else if (view === 'year') M.draft = clone(plan().year);
+  else M.draft = null;
+  if (view !== 'board' && edit()) loadProducts();
+  draw(); window.scrollTo(0, 0);
+}
+
+export function mkEnter() {
+  const v = document.getElementById('view'); if (!v) return;
+  v.innerHTML = '<div id="mk-root"></div>';
+  if (!M.data || M.data.year !== M.year) load(); else draw();
+}
+
+/* ---------- drawing ---------- */
+function draw() {
+  const root = document.getElementById('mk-root'); if (!root) return;
+  const y0 = window.scrollY;
+  if (M.err && !M.data) { root.innerHTML = `<div class="empty"><b>Could not load the marketing plan</b><span>${e(M.err)}</span><button class="btn" data-mk="reload">Try again</button></div>`; return; }
+  if (!M.data) { root.innerHTML = '<div class="empty"><b>Loading…</b><span>Reading the marketing plan.</span></div>'; return; }
+  root.innerHTML = M.view === 'month' ? monthView() : M.view === 'quarter' ? quarterView() : M.view === 'year' ? yearView() : board();
+  window.scrollTo(0, y0);
+}
+
+function yearBar() {
+  const ys = [...new Set([...(M.data.years || []), M.year, nowYM()[0], nowYM()[0] + 1])].sort();
+  return `<div class="mk-years"><button class="btn sm ghost" data-mk="year" data-v="${M.year - 1}" aria-label="Previous year">‹</button><div class="seg">${ys.map((y) => `<button type="button" class="${y === M.year ? 'on' : ''}" data-mk="year" data-v="${y}">${y}</button>`).join('')}</div><button class="btn sm ghost" data-mk="year" data-v="${M.year + 1}" aria-label="Next year">›</button></div>`;
+}
+
+function chips(list, max = 3) {
+  if (!list || !list.length) return '<span class="mk-none">–</span>';
+  return `<ul class="mk-cl">${list.slice(0, max).map((x) => `<li class="${(ST[x.status] || ST.planned)[1]}"><i></i><span>${e(x.t || x.d)}</span></li>`).join('')}${list.length > max ? `<li class="mk-more">+${list.length - max} more</li>` : ''}</ul>`;
+}
+
+function board() {
+  const P = plan(), Y = P.year || {}, [cy, cm] = nowYM();
+  const all = Array.from({ length: 12 }, (_, i) => month(i + 1)), its = all.flatMap(items);
+  const planned = sum(all, mBudget), sp = sum(all, mSpent), done = its.filter((x) => x.status === 'done').length;
+  const yb = Y.budget || 0, empty = !Object.keys(P.months || {}).length && !Y.theme && !Object.keys(P.quarters || {}).length;
+  const prev = (M.data.years || []).filter((y) => y < M.year).pop();
+  const rows = [
+    ['Occasion', (m) => (m.occasion ? `<span class="mk-occ">${e(m.occasion)}</span>` : '<span class="mk-none">–</span>')],
+    ['Idea of the month', (m) => (m.idea ? `<b class="mk-idea">${e(m.idea)}</b>` : '<span class="mk-none">–</span>')],
+    ['Hero product', (m) => (m.hero ? `<span class="mk-hero">★ ${e(m.hero)}</span>` : '<span class="mk-none">–</span>')],
+    ...SECS.map(([k, l]) => [l, (m) => chips(m[k])]),
+    ['Budget', (m) => (mBudget(m) || mSpent(m) ? `<span class="mk-bud"><b>${egp(mBudget(m))}</b>${mSpent(m) ? `<small>spent ${egp(mSpent(m))}</small>` : ''}</span>` : '<span class="mk-none">–</span>')],
+    ['KPIs', (m) => ((m.kpis || []).length ? `<ul class="mk-kl">${m.kpis.slice(0, 3).map((k) => `<li>${e(k.name)}${k.target ? ` <b>${e(k.target)}</b>` : ''}${k.actual ? ` <small>→ ${e(k.actual)}</small>` : ''}</li>`).join('')}</ul>` : '<span class="mk-none">–</span>')],
+  ];
+  const qcard = (q) => {
+    const Q = P.quarters['Q' + q] || {}, ms = [1, 2, 3].map((i) => month((q - 1) * 3 + i)), b = Q.budget || sum(ms, mBudget);
+    return `<button class="mk-q${cy === M.year && qOf(cm) === q ? ' now' : ''}" data-mk="open" data-view="quarter" data-n="${q}"><span class="mk-qn">Q${q}<small>${MON[(q - 1) * 3].slice(0, 3)} – ${MON[(q - 1) * 3 + 2].slice(0, 3)}</small></span>
+      <b class="mk-qt">${Q.theme ? e(Q.theme) : '<span class="mk-none">No theme yet</span>'}</b>${Q.objective ? `<span class="mk-qo">${e(Q.objective)}</span>` : ''}
+      <span class="mk-qf">${Q.hero ? `<span class="mk-hero">★ ${e(Q.hero)}</span>` : ''}<span>${b ? egp(b) : ''}</span></span><span class="mk-qe">${edit() ? 'Edit quarter →' : 'Open quarter →'}</span></button>`;
+  };
+  const head1 = [1, 2, 3, 4].map((q) => `<th colspan="3" class="mk-qh"><button data-mk="open" data-view="quarter" data-n="${q}">Q${q}${P.quarters['Q' + q] && P.quarters['Q' + q].theme ? ` · ${e(P.quarters['Q' + q].theme)}` : ''}</button></th>`).join('');
+  const head2 = MON.map((n, i) => `<th class="mk-mh${cy === M.year && cm === i + 1 ? ' now' : ''}${i % 3 === 0 ? ' qs' : ''}"><button data-mk="open" data-view="month" data-n="${i + 1}">${n.slice(0, 3)}</button></th>`).join('');
+  const body = rows.map(([l, f]) => `<tr><th class="mk-rl">${e(l)}</th>${all.map((m, i) => `<td class="mk-cell${cy === M.year && cm === i + 1 ? ' now' : ''}${i % 3 === 0 ? ' qs' : ''}" data-mk="open" data-view="month" data-n="${i + 1}">${f(m)}</td>`).join('')}</tr>`).join('');
+  return `<div class="rvw mk">
+    <header class="rv-hero mk-hero-h"><div><p class="eyebrow">Marketing plan · ${M.year}${edit() ? '' : ' · read only'}</p><h1>${Y.theme ? e(Y.theme) : `Marketing plan ${M.year}`}</h1>
+      <p class="muted">${Y.goals ? e(Y.goals).replace(/\n/g, '<br>') : 'Plan every quarter and every month in one place: the idea of the month, the hero product, activations, branding, facelift, content, offers, budget and KPIs.'}</p>
+      ${M.data.at ? `<p class="mk-upd">Last change ${e(when(M.data.at))}${M.data.by ? ' by ' + e(M.data.by) : ''}</p>` : ''}</div>
+      <div class="mk-acts">${yearBar()}<div class="mk-btns">${edit() ? `<button class="btn sm" data-mk="open" data-view="year">${Y.theme || Y.goals ? 'Edit year goals' : 'Set year theme & goals'}</button>` : ''}<button class="btn sm ghost" data-mk="csv">Download CSV</button><button class="btn sm ghost" data-mk="print">Print</button></div></div></header>
+    ${M.busy ? '<p class="muted">Loading…</p>' : ''}
+    ${empty && edit() ? `<div class="panel soft mk-start"><b>${M.year} is empty.</b><span class="muted">Click any month or quarter below to start filling it in${prev ? `, or start from the ${prev} plan (themes, ideas, hero products and the list of items are copied; dates, status and money are not)` : ''}.</span>${prev ? `<button class="btn sm" data-mk="copy" data-v="${prev}">Start from ${prev}</button>` : ''}</div>` : ''}
+    <div class="rv-tiles">${tile('Year budget', egp(yb || planned), yb ? `${egp(planned)} planned in the months` : 'sum of the months')}${tile('Spent so far', egp(sp), yb || planned ? `${Math.round((sp / (yb || planned)) * 100) || 0}% of the budget` : '')}${tile('Planned items', int(its.length), `${int(done)} done · ${int(its.filter((x) => x.status === 'progress').length)} in progress`)}${tile('Months planned', `${all.filter((m) => m.idea || items(m).length).length} / 12`, 'with an idea or at least one item', 'rv-hi')}</div>
+    <div class="mk-qs">${[1, 2, 3, 4].map(qcard).join('')}</div>
+    ${card('The year at a glance', `<div class="tablewrap mk-gw"><table class="mk-grid"><thead><tr><th class="mk-rl mk-corner" rowspan="2"></th>${head1}</tr><tr>${head2}</tr></thead><tbody>${body}</tbody></table></div>
+      <div class="mk-legend">${Object.values(ST).map(([l, c]) => `<span class="${c}"><i></i>${l}</span>`).join('')}</div>`, '', `${edit() ? 'Click any cell to fill in or change that month.' : 'Click any cell to see the whole month.'} The current month is highlighted.`)}
+  </div>`;
+}
+
+/* ---------- editors ---------- */
+const val = (v) => e(v ?? '');
+const inp = (f, v, ph = '', cls = '', type = 'text') => (edit() ? `<input class="input ${cls}" type="${type}" data-mkf="${f}" value="${val(v)}" placeholder="${e(ph)}"${type === 'number' ? ' min="0" step="any" inputmode="decimal"' : ''}>` : `<span class="mk-ro ${cls}">${v ? e(type === 'number' ? int(v) : v) : '<span class="mk-none">–</span>'}</span>`);
+const area = (f, v, ph = '', rows = 3) => (edit() ? `<textarea class="textarea" rows="${rows}" data-mkf="${f}" placeholder="${e(ph)}">${val(v)}</textarea>` : `<p class="mk-ro mk-pre">${v ? e(v) : '<span class="mk-none">–</span>'}</p>`);
+const field = (label, html, hint = '') => `<label class="mk-f"><span class="mk-fl">${e(label)}</span>${html}${hint && edit() ? `<small class="muted">${e(hint)}</small>` : ''}</label>`;
+
+function saveBar(what) {
+  if (!edit()) return '';
+  return `<div class="mk-save${M.dirty ? ' dirty' : ''}"><span>${M.dirty ? 'Changes not saved yet' : M.draft && M.draft.at ? `Saved ${e(when(M.draft.at))}${M.draft.by ? ' by ' + e(M.draft.by) : ''}` : 'Nothing saved yet'}</span><div><button class="btn sm ghost" data-mk="discard" ${M.dirty ? '' : 'disabled'}>Discard changes</button><button class="btn sm primary" data-mk="save" ${M.saving ? 'disabled' : ''}>${M.saving ? 'Saving…' : 'Save ' + what}</button></div></div>`;
+}
+function itemsCard(k, label, hint) {
+  const list = M.draft[k] || [];
+  const users = H.users().filter((u) => u.active !== false).map((u) => u.username);
+  const c = sum(list, (x) => x.cost), s = sum(list, (x) => x.spent);
+  const row = (x, i) => edit()
+    ? `<div class="mk-it ${(ST[x.status] || ST.planned)[1]}"><div class="mk-it1"><input class="input mk-itt" data-mkf="${k}.${i}.t" value="${val(x.t)}" placeholder="What (e.g. Sampling day at Seoudi Zayed)"><select class="input mk-its" data-mkf="${k}.${i}.status">${Object.entries(ST).map(([v, [l]]) => `<option value="${v}" ${(x.status || 'planned') === v ? 'selected' : ''}>${l}</option>`).join('')}</select><button class="btn sm ghost mk-del" data-mk="del" data-sec="${k}" data-i="${i}" title="Remove" aria-label="Remove">✕</button></div>
+      <div class="mk-it2"><label class="mk-mini"><span>Owner</span><input class="input" data-mkf="${k}.${i}.owner" value="${val(x.owner)}" placeholder="Who" list="mk-users"></label><label class="mk-mini"><span>Due date</span><input class="input" type="date" data-mkf="${k}.${i}.due" value="${val(x.due)}"></label><label class="mk-mini"><span>Planned cost (EGP)</span><input class="input" type="number" min="0" step="any" inputmode="decimal" data-mkf="${k}.${i}.cost" value="${x.cost || ''}" placeholder="0"></label><label class="mk-mini"><span>Actual cost (EGP)</span><input class="input" type="number" min="0" step="any" inputmode="decimal" data-mkf="${k}.${i}.spent" value="${x.spent || ''}" placeholder="0"></label></div>
+      <textarea class="textarea mk-itd" rows="1" data-mkf="${k}.${i}.d" placeholder="Details: where, who, what we need, the brief">${val(x.d)}</textarea></div>`
+    : `<div class="mk-it ro ${(ST[x.status] || ST.planned)[1]}"><div class="mk-it1"><b>${e(x.t)}</b><span class="mk-st">${(ST[x.status] || ST.planned)[0]}</span></div><div class="mk-meta">${x.owner ? `<span>👤 ${e(x.owner)}</span>` : ''}${x.due ? `<span>📅 ${e(fDate(x.due))}</span>` : ''}${x.cost ? `<span>Planned ${egp(x.cost)}</span>` : ''}${x.spent ? `<span>Spent ${egp(x.spent)}</span>` : ''}</div>${x.d ? `<p class="mk-pre muted">${e(x.d)}</p>` : ''}</div>`;
+  return card(e(label), `${list.length ? `<div class="mk-its-l">${list.map(row).join('')}</div>` : `<p class="muted mk-emptyl">${edit() ? 'Nothing yet.' : 'Nothing planned.'}</p>`}
+    ${edit() ? `<button class="btn sm mk-add" data-mk="add" data-sec="${k}">+ Add ${e(label.toLowerCase().replace(/s$/, '').replace('offers & promotion', 'offer'))}</button><datalist id="mk-users">${users.map((u) => `<option value="${e(u)}">`).join('')}</datalist>` : ''}`,
+  c || s ? `<span class="mk-sum">${c ? 'Planned ' + egp(c) : ''}${c && s ? ' · ' : ''}${s ? 'Spent ' + egp(s) : ''}</span>` : '', edit() ? e(hint) : '');
+}
+function kpiCard(note) {
+  const list = M.draft.kpis || [];
+  const body = edit()
+    ? `${list.length ? '<div class="mk-kr mk-krh"><span>KPI</span><span>Target</span><span>Actual</span><span></span></div>' : ''}${list.map((k, i) => `<div class="mk-kr"><input class="input" data-mkf="kpis.${i}.name" value="${val(k.name)}" placeholder="KPI (e.g. Reach, Sell-out units, New followers)"><input class="input" data-mkf="kpis.${i}.target" value="${val(k.target)}" placeholder="Target"><input class="input" data-mkf="kpis.${i}.actual" value="${val(k.actual)}" placeholder="Actual"><button class="btn sm ghost mk-del" data-mk="del" data-sec="kpis" data-i="${i}" aria-label="Remove">✕</button></div>`).join('')}<button class="btn sm mk-add" data-mk="add" data-sec="kpis">+ Add KPI</button>`
+    : list.length ? `<div class="tablewrap"><table class="dt"><thead><tr><th>KPI</th><th class="num">Target</th><th class="num">Actual</th></tr></thead><tbody>${list.map((k) => `<tr><td>${e(k.name)}</td><td class="num">${e(k.target || '–')}</td><td class="num"><b>${e(k.actual || '–')}</b></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No KPIs set.</p>';
+  return card('KPIs & results', body, '', note);
+}
+
+function productsList() { return M.products && M.products.length ? `<datalist id="mk-prod">${M.products.map((p) => `<option value="${e(p)}">`).join('')}</datalist>` : ''; }
+
+function monthView() {
+  const n = M.m, d = M.draft, q = qOf(n), Q = plan().quarters['Q' + q] || {};
+  const c = sum(items(d), (x) => x.cost), s = sum(items(d), (x) => x.spent);
+  return `<div class="rvw mk mk-ed">
+    <div class="mk-nav"><button class="btn sm ghost" data-mk="open" data-view="board">← Back to the year</button><div class="mk-pn"><button class="btn sm ghost" data-mk="open" data-view="month" data-n="${n - 1}" ${n > 1 ? '' : 'disabled'}>‹ ${n > 1 ? MON[n - 2].slice(0, 3) : ''}</button><button class="btn sm ghost" data-mk="open" data-view="month" data-n="${n + 1}" ${n < 12 ? '' : 'disabled'}>${n < 12 ? MON[n].slice(0, 3) : ''} ›</button></div></div>
+    <header class="rv-hero"><div><p class="eyebrow">Marketing plan · Q${q}${Q.theme ? ' · ' + e(Q.theme) : ''}</p><h1>${MON[n - 1]} ${M.year}</h1>${Q.objective ? `<p class="muted">Quarter objective: ${e(Q.objective)}</p>` : ''}</div></header>
+    ${saveBar('month')}
+    <div class="mk-two">
+      ${card('💡 The idea of the month', `${field('The idea', inp('idea', d.idea, 'One line, e.g. "Back to school, back to your curls"', 'mk-big'))}${field('Why this idea, the story behind it', area('why', d.why, 'The insight, the message, the tone, the call to action', 3))}${field('Occasion / season', inp('occasion', d.occasion, 'e.g. Ramadan, Mother\'s Day, Summer, Black Friday'))}`, '', '', 'mk-ideac')}
+      ${card('★ Hero product', `${field('Hero product', edit() ? `<input class="input mk-big" data-mkf="hero" value="${val(d.hero)}" placeholder="Pick or type a product" list="mk-prod">${productsList()}` : inp('hero', d.hero), 'The product every activity this month pushes. The list comes from the Catalogue.')}${field('Why this product now', area('heroWhy', d.heroWhy, 'Season, stock, margin, new launch, what we want people to try', 3))}`, '', '', 'mk-heroc')}
+    </div>
+    ${SECS.map(([k, l, h]) => itemsCard(k, l, h)).join('')}
+    ${card('Budget', `<div class="mk-bg">${field('Planned budget for the month (EGP)', inp('budget', d.budget || '', c ? `Items add up to ${int(c)}` : 'e.g. 150000', '', 'number'), 'Leave empty to use the total of the items.')}${field('Actual spend (EGP)', inp('actual', d.actual || '', s ? `Items add up to ${int(s)}` : 'Fill in when known', '', 'number'), 'Leave empty to use the actual cost of the items.')}</div>
+      <div class="rv-tiles sm">${tile('Planned', egp(mBudget(d)), d.budget ? (c ? `items add up to ${egp(c)}` : '') : 'total of the items')}${tile('Spent', egp(mSpent(d)), mBudget(d) && mSpent(d) ? `${Math.round((mSpent(d) / mBudget(d)) * 100)}% of the plan` : '')}${tile('Left', egp(Math.max(0, mBudget(d) - mSpent(d))), mSpent(d) > mBudget(d) && mBudget(d) ? `<span style="color:var(--danger)">over by ${egp(mSpent(d) - mBudget(d))}</span>` : '')}</div>`)}
+    ${kpiCard('Set the target before the month starts and fill in the actual at the end.')}
+    <div class="mk-two">${card('Results & lessons', area('results', d.results, 'What worked, what did not, what to repeat next year', 4))}${card('Notes', area('notes', d.notes, 'Anything else: suppliers, links, approvals needed', 4))}</div>
+    ${saveBar('month')}
+  </div>`;
+}
+
+function quarterView() {
+  const q = M.q, d = M.draft, ms = [1, 2, 3].map((i) => (q - 1) * 3 + i);
+  const sub = ms.map((n) => { const m = month(n); return `<button class="mk-qm" data-mk="open" data-view="month" data-n="${n}"><b>${MON[n - 1]}</b><span>${m.idea ? '💡 ' + e(m.idea) : '<span class="mk-none">No idea yet</span>'}</span>${m.hero ? `<span class="mk-hero">★ ${e(m.hero)}</span>` : ''}<span class="muted">${items(m).length} items · ${egp(mBudget(m))}</span></button>`; }).join('');
+  const mb = sum(ms.map(month), mBudget);
+  return `<div class="rvw mk mk-ed">
+    <div class="mk-nav"><button class="btn sm ghost" data-mk="open" data-view="board">← Back to the year</button><div class="mk-pn"><button class="btn sm ghost" data-mk="open" data-view="quarter" data-n="${q - 1}" ${q > 1 ? '' : 'disabled'}>‹ Q${q - 1 || ''}</button><button class="btn sm ghost" data-mk="open" data-view="quarter" data-n="${q + 1}" ${q < 4 ? '' : 'disabled'}>Q${q < 4 ? q + 1 : ''} ›</button></div></div>
+    <header class="rv-hero"><div><p class="eyebrow">Marketing plan · ${M.year}</p><h1>Q${q} · ${MON[ms[0] - 1]} to ${MON[ms[2] - 1]}</h1></div></header>
+    ${saveBar('quarter')}
+    ${card('The quarter', `${field('Theme of the quarter', inp('theme', d.theme, 'e.g. "Summer-proof hair"', 'mk-big'))}${field('Objective', area('objective', d.objective, 'What this quarter must achieve: awareness, launch, sell-out, distribution…', 3))}${field('Hero product of the quarter', edit() ? `<input class="input" data-mkf="hero" value="${val(d.hero)}" placeholder="Pick or type a product" list="mk-prod">${productsList()}` : inp('hero', d.hero))}${field('Quarter budget (EGP)', inp('budget', d.budget || '', mb ? `Months add up to ${int(mb)}` : '', '', 'number'), 'Leave empty to use the total of the three months.')}`)}
+    ${kpiCard('Quarter KPIs: the few numbers that say whether the quarter worked.')}
+    ${card('Notes', area('notes', d.notes, 'Approvals, agencies, risks', 3))}
+    ${card('Months in this quarter', `<div class="mk-qms">${sub}</div>`)}
+    ${saveBar('quarter')}
+  </div>`;
+}
+
+function yearView() {
+  const d = M.draft;
+  return `<div class="rvw mk mk-ed">
+    <div class="mk-nav"><button class="btn sm ghost" data-mk="open" data-view="board">← Back to the year</button></div>
+    <header class="rv-hero"><div><p class="eyebrow">Marketing plan</p><h1>${M.year}: theme & goals</h1></div></header>
+    ${saveBar('year')}
+    ${card('The year', `${field('Theme of the year', inp('theme', d.theme, 'e.g. "Bless every curl"', 'mk-big'))}${field('Goals', area('goals', d.goals, 'Three to five goals for the year: brand awareness, share of shelf, sell-out growth, new lines…', 5))}${field('Year marketing budget (EGP)', inp('budget', d.budget || '', 'e.g. 2000000', '', 'number'), 'Leave empty to use the total of the months.')}`)}
+    ${saveBar('year')}
+  </div>`;
+}
+
+/* ---------- CSV ---------- */
+function csv() {
+  const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`, out = [['Month', 'Quarter', 'Idea of the month', 'Hero product', 'Type', 'Item', 'Details', 'Owner', 'Due', 'Status', 'Planned cost', 'Actual cost'].map(q).join(',')];
+  for (let n = 1; n <= 12; n++) {
+    const m = month(n), base = [MON[n - 1], 'Q' + qOf(n), m.idea, m.hero];
+    const its = items(m);
+    if (!its.length && (m.idea || m.hero)) out.push([...base, '', '', '', '', '', '', '', ''].map(q).join(','));
+    for (const x of its) out.push([...base, (SECS.find((s) => s[0] === x.sec) || [])[1], x.t, x.d, x.owner, x.due, (ST[x.status] || ST.planned)[0], x.cost || '', x.spent || ''].map(q).join(','));
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + out.join('\n')], { type: 'text/csv' })); a.download = `Bless marketing plan ${M.year}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+/* ---------- events ---------- */
+function setPath(o, path, v) {
+  const ks = path.split('.'); let t = o;
+  for (let i = 0; i < ks.length - 1; i++) { const k = /^\d+$/.test(ks[i]) ? +ks[i] : ks[i]; if (t[k] == null) t[k] = /^\d+$/.test(ks[i + 1]) ? [] : {}; t = t[k]; }
+  t[ks[ks.length - 1]] = v;
+}
+function markDirty() {
+  if (M.dirty) return; M.dirty = true;
+  document.querySelectorAll('.mk-save').forEach((b) => { b.classList.add('dirty'); const s = b.querySelector('span'); if (s) s.textContent = 'Changes not saved yet'; const d = b.querySelector('[data-mk="discard"]'); if (d) d.disabled = false; });
+}
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest && ev.target.closest('[data-mk]'); if (!b || H.route() !== 'mkt') return;
+  const a = b.dataset.mk;
+  if (a === 'reload') load();
+  else if (a === 'year') { const y = +b.dataset.v; if (y && y !== M.year && leaveOk()) { M.year = y; M.view = 'board'; M.dirty = false; load(y); } }
+  else if (a === 'open') { const n = b.dataset.n ? +b.dataset.n : null; open(b.dataset.view, n); }
+  else if (a === 'save') save();
+  else if (a === 'discard') { if (confirm('Discard your changes?')) { M.dirty = false; open(M.view, M.view === 'month' ? M.m : M.q); } }
+  else if (a === 'add') { const k = b.dataset.sec; M.draft[k] = [...(M.draft[k] || []), k === 'kpis' ? { name: '', target: '', actual: '' } : { t: '', d: '', owner: '', status: 'planned', due: '', cost: 0, spent: 0 }]; M.dirty = true; draw(); const all = document.querySelectorAll(`[data-mkf^="${k}."]`); const last = [...all].filter((x) => /\.(t|name)$/.test(x.dataset.mkf)).pop(); if (last) last.focus(); }
+  else if (a === 'del') { const k = b.dataset.sec, i = +b.dataset.i, x = (M.draft[k] || [])[i]; if (x && (x.t || x.name || x.d) && !confirm(`Remove "${x.t || x.name || 'this'}"?`)) return; M.draft[k].splice(i, 1); M.dirty = true; draw(); }
+  else if (a === 'copy') { const from = +b.dataset.v; if (!confirm(`Start ${M.year} from the ${from} plan? Themes, ideas, hero products and the list of items are copied; dates, status and money are not.`)) return; H.api('POST', '/api/data?mk=1', { action: 'copy', year: M.year, from }).then(() => { H.toast(`${M.year} started from ${from}.`); load(); }).catch((err) => H.toast(err.message)); }
+  else if (a === 'csv') csv();
+  else if (a === 'print') window.print();
+});
+document.addEventListener('input', (ev) => {
+  const t = ev.target, f = t && t.dataset && t.dataset.mkf; if (!f || !M.draft || H.route() !== 'mkt') return;
+  let v = t.value;
+  if (t.type === 'number') v = v === '' ? 0 : Math.max(0, Number(v) || 0);
+  setPath(M.draft, f, v); markDirty();
+  if (t.tagName === 'SELECT' && /\.status$/.test(f)) { const it = t.closest('.mk-it'); if (it) { it.className = 'mk-it ' + (ST[v] || ST.planned)[1]; } }
+  if (t.tagName === 'TEXTAREA' && t.classList.contains('mk-itd')) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
+});
+window.addEventListener('beforeunload', (ev) => { if (M.dirty && H.route() === 'mkt') { ev.preventDefault(); ev.returnValue = ''; } });
+document.addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key === 's' && H.route() === 'mkt' && M.draft && edit()) { ev.preventDefault(); save(); } });
+export function mkLeaveOk() { return H.route() !== 'mkt' || leaveOk(); }
+export function mkClean() { M.dirty = false; }
