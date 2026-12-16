@@ -12,7 +12,7 @@ export function odooTabAllowed(u, tab) {
   const have = Array.isArray(u.reports) ? u.reports : [];
   return have.includes('dash') || have.includes('odoo') || have.includes('odoo:' + tab);
 }
-export const ROLES = ['super_admin', 'graphic_designer', 'media_buyer', 'content_creator', 'moderator', 'pr', 'ecommerce', 'salesperson', 'ceo', 'finance', 'warehouse'];
+export const ROLES = ['super_admin', 'graphic_designer', 'media_buyer', 'content_creator', 'moderator', 'pr', 'ecommerce', 'salesperson', 'ceo', 'finance', 'warehouse', 'marketing_specialist'];
 export const COOKIE = 'hub_session';
 const MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
