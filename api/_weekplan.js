@@ -1,0 +1,282 @@
+/**
+ * Weekly visit plans (route "wplan" in the Hub), through /api/data?wp=... (the Hobby plan has no free function slots).
+ *
+ * Salespeople plan next week's visits (Saturday to Thursday) by day, area and customer, with the order and the cash
+ * they expect, and submit by Thursday night. District managers plan their own visits, join salespeople's visits,
+ * comment, edit, and approve each salesperson's week or send it back. The Super Admin sees everyone, decides which
+ * salespeople each district manager looks after, and links Hub people to their Odoo salesperson name; the CEO reads.
+ * Customers and what really happened (visits done, orders) are read from Odoo, read only.
+ *
+ *   GET  ?wp=me                                  -> who I am here, the people I can see, assignments (Super Admin)
+ *   GET  ?wp=week&user=ID&week=YYYY-MM-DD        -> one person's week: visits, comments, changes, joint visits
+ *   GET  ?wp=team&week=YYYY-MM-DD                -> managers: every visible person's week at a glance
+ *   GET  ?wp=cust&user=ID[&q=text]               -> customers for the picker (their zones and buyers, from Odoo)
+ *   GET  ?wp=actual&user=ID&week=YYYY-MM-DD      -> what really happened in Odoo that week
+ *   POST ?wp=1 { action: add | update | delete | join | comment | submit | approve | sendback | reopen | assign | link }
+ */
+import { db, requireUser, HttpError } from './_lib.js';
+import { odooConfig, call, sr, nm, nid } from './_odoo.js';
+
+const TZ = process.env.DASHBOARD_TZ || 'Africa/Cairo';
+const DAY = 86400000;
+const OBJECTIVES = ['reorder', 'collect', 'slab', 'products', 'first', 'winback', 'relation', 'other'];
+const fmtDay = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
+const today = () => fmtDay.format(new Date());
+const addD = (d, k) => new Date(Date.parse(d + 'T00:00:00Z') + k * DAY).toISOString().slice(0, 10);
+/** The Saturday that starts the week of d. */
+export const weekOf = (d) => addD(d, -((new Date(d + 'T00:00:00Z').getUTCDay() + 1) % 7));
+/** Plans are due on the Thursday before the week, at the end of the day (Cairo). */
+export const dueOf = (week) => { const t = Date.parse(addD(week, -1) + 'T00:00:00Z'); const off = new Date(t).toLocaleString('en-US', { timeZone: TZ, timeZoneName: 'shortOffset' }).match(/GMT([+-]\d+)/); return t - (off ? Number(off[1]) : 2) * 3600000; };
+const txt = (v, n) => String(v ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim().slice(0, n);
+const money = (v) => { const x = Math.round(Number(v)); return Number.isFinite(x) && x > 0 ? Math.min(x, 1e9) : 0; };
+const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && !Number.isNaN(Date.parse(d + 'T00:00:00Z'));
+const isSat = (d) => isDay(d) && new Date(d + 'T00:00:00Z').getUTCDay() === 6;
+
+let ready;
+function ensure() {
+  if (!ready) {
+    const q = db();
+    ready = (async () => {
+      await q`CREATE TABLE IF NOT EXISTS wp_weeks (id BIGSERIAL PRIMARY KEY, user_id TEXT NOT NULL, week DATE NOT NULL, status TEXT NOT NULL DEFAULT 'draft', submitted_at BIGINT, decided_by TEXT, decided_at BIGINT, updated_at BIGINT, UNIQUE (user_id, week))`;
+      await q`CREATE TABLE IF NOT EXISTS wp_visits (id BIGSERIAL PRIMARY KEY, week_id BIGINT NOT NULL, user_id TEXT NOT NULL, day DATE NOT NULL, partner_id INTEGER, partner TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '', zone TEXT NOT NULL DEFAULT '', cls TEXT NOT NULL DEFAULT '', objective TEXT NOT NULL DEFAULT '', exp_order NUMERIC NOT NULL DEFAULT 0, exp_collect NUMERIC NOT NULL DEFAULT 0, products TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', joint_id TEXT, created_by TEXT, updated_by TEXT, created_at BIGINT, updated_at BIGINT)`;
+      await q`CREATE INDEX IF NOT EXISTS wp_visits_week ON wp_visits (week_id)`;
+      await q`CREATE INDEX IF NOT EXISTS wp_visits_joint ON wp_visits (joint_id, day)`;
+      await q`CREATE TABLE IF NOT EXISTS wp_comments (id BIGSERIAL PRIMARY KEY, week_id BIGINT NOT NULL, visit_id BIGINT, user_id TEXT NOT NULL, body TEXT NOT NULL, at BIGINT NOT NULL)`;
+      await q`CREATE INDEX IF NOT EXISTS wp_comments_week ON wp_comments (week_id)`;
+      await q`CREATE TABLE IF NOT EXISTS wp_log (id BIGSERIAL PRIMARY KEY, week_id BIGINT NOT NULL, user_id TEXT NOT NULL, text TEXT NOT NULL, at BIGINT NOT NULL)`;
+      await q`CREATE TABLE IF NOT EXISTS wp_managers (manager_id TEXT NOT NULL, rep_id TEXT NOT NULL, PRIMARY KEY (manager_id, rep_id))`;
+      await q`CREATE TABLE IF NOT EXISTS track_links (user_id TEXT PRIMARY KEY, odoo_name TEXT NOT NULL DEFAULT '', consent_at BIGINT)`;
+    })();
+    ready.catch(() => { ready = null; });
+  }
+  return ready;
+}
+
+/* ---------- who may see and change what ---------- */
+export const PLANNERS = ['salesperson', 'district_manager'];
+const isSA = (u) => u.role === 'super_admin';
+async function people(q) { return (await q`SELECT id, username, role, active FROM users`).filter((x) => x.active !== false); }
+async function managed(q, u) { return new Set((await q`SELECT rep_id FROM wp_managers WHERE manager_id = ${u.id}`).map((r) => r.rep_id)); }
+/** Everyone whose plan this person may open. */
+async function visible(q, u) {
+  const all = await people(q), planners = all.filter((x) => PLANNERS.includes(x.role));
+  if (isSA(u) || u.role === 'ceo') return planners;
+  if (u.role === 'district_manager') { const m = await managed(q, u); return planners.filter((x) => x.id === u.id || m.has(x.id)); }
+  if (u.role === 'salesperson') return planners.filter((x) => x.id === u.id);
+  return [];
+}
+/** owner: the person who plans. me: the reader. */
+async function rights(q, me, ownerId) {
+  const own = me.id === ownerId;
+  const manager = isSA(me) || (me.role === 'district_manager' && !own && (await managed(q, me)).has(ownerId));
+  const see = own || manager || me.role === 'ceo';
+  return { own, manager, see };
+}
+async function weekRow(q, ownerId, week, make) {
+  let w = (await q`SELECT * FROM wp_weeks WHERE user_id = ${ownerId} AND week = ${week}`)[0];
+  if (!w && make) w = (await q`INSERT INTO wp_weeks (user_id, week, updated_at) VALUES (${ownerId}, ${week}, ${Date.now()}) ON CONFLICT (user_id, week) DO UPDATE SET updated_at = wp_weeks.updated_at RETURNING *`)[0];
+  return w || null;
+}
+/** The owner edits a draft, a week sent back, or a submitted week (logged); a manager edits any time (logged). */
+const canEdit = (r, w) => r.manager || (r.own && (!w || w.status !== 'approved'));
+const logIt = (q, weekId, u, text) => q`INSERT INTO wp_log (week_id, user_id, text, at) VALUES (${weekId}, ${u.id}, ${txt(text, 400)}, ${Date.now()})`;
+const wDay = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+/** A DATE column as YYYY-MM-DD, whether the driver gives text or a Date made at local midnight. */
+const ymd = (d) => (d instanceof Date ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : String(d || '').slice(0, 10));
+const mapVisit = (v) => ({ id: Number(v.id), weekId: Number(v.week_id), user: v.user_id, day: ymd(v.day), partnerId: v.partner_id, partner: v.partner, city: v.city, zone: v.zone, cls: v.cls, objective: v.objective, expOrder: Number(v.exp_order) || 0, expCollect: Number(v.exp_collect) || 0, products: v.products, note: v.note, joint: v.joint_id || '', createdBy: v.created_by, updatedBy: v.updated_by, updatedAt: Number(v.updated_at) || 0 });
+const mapWeek = (w, ownerId, week) => (w ? { id: Number(w.id), user: w.user_id, week, status: w.status, submittedAt: Number(w.submitted_at) || 0, decidedBy: w.decided_by || '', decidedAt: Number(w.decided_at) || 0, due: dueOf(week) } : { id: 0, user: ownerId, week, status: 'draft', submittedAt: 0, due: dueOf(week) });
+
+/* ---------- Odoo: customers and what really happened ---------- */
+const custCache = new Map();
+async function odooUid(cfg, name) {
+  if (!name) return 0;
+  const r = await call(cfg, 'res.users', 'search_read', [[['name', '=', name]]], { fields: ['id'], limit: 1, context: { active_test: false } }).catch(() => []);
+  return r[0] ? r[0].id : 0;
+}
+async function customersOf(cfg, odooName) {
+  const key = odooName, hit = custCache.get(key); if (hit && Date.now() - hit.at < 10 * 60000) return hit.list;
+  const uid = await odooUid(cfg, odooName); if (!uid) return [];
+  const from = addD(today(), -365);
+  const [zones, orders] = await Promise.all([
+    sr(cfg, 'bless.zone', [['user_id', '=', uid]], ['name'], { limit: 200 }).catch(() => []),
+    sr(cfg, 'sale.order', [['user_id', '=', uid], ['state', 'in', ['sale', 'done']], ['date_order', '>=', from + ' 00:00:00']], ['partner_id', 'amount_untaxed', 'date_order'], { limit: 20000 }).catch(() => []),
+  ]);
+  const by = new Map(); for (const o of orders) { const id = nid(o.partner_id); if (!id) continue; const x = by.get(id) || { n: 0, amt: 0, last: '' }; x.n++; x.amt += Number(o.amount_untaxed) || 0; const d = String(o.date_order || '').slice(0, 10); if (d > x.last) x.last = d; by.set(id, x); }
+  const pf = ['display_name', 'city', 'bless_zone_id', 'bless_class'];
+  const zoneParts = zones.length ? await sr(cfg, 'res.partner', [['bless_zone_id', 'in', zones.map((z) => z.id)]], pf, { limit: 6000 }).catch(() => []) : [];
+  const have = new Set(zoneParts.map((p) => p.id)), extra = [...by.keys()].filter((id) => !have.has(id));
+  const more = []; for (let i = 0; i < extra.length; i += 1000) more.push(...(await sr(cfg, 'res.partner', [['id', 'in', extra.slice(i, i + 1000)]], pf, { limit: 1000 }).catch(() => [])));
+  const parts = [...zoneParts, ...more], ids = parts.map((p) => p.id);
+  const owe = new Map();
+  for (let i = 0; i < ids.length; i += 2000) for (const m of await sr(cfg, 'account.move', [['partner_id', 'in', ids.slice(i, i + 2000)], ['move_type', '=', 'out_invoice'], ['state', '=', 'posted'], ['payment_state', 'in', ['not_paid', 'partial']]], ['partner_id', 'amount_residual', 'invoice_date_due'], { limit: 20000 }).catch(() => [])) {
+    const id = nid(m.partner_id), a = owe.get(id) || { open: 0, overdue: 0 }, left = Math.abs(Number(m.amount_residual) || 0); a.open += left; if (m.invoice_date_due && m.invoice_date_due < today()) a.overdue += left; owe.set(id, a);
+  }
+  const list = parts.map((p) => { const o = by.get(p.id) || { n: 0, amt: 0, last: '' }, w = owe.get(p.id) || { open: 0, overdue: 0 }; return { id: p.id, name: p.display_name || '', city: p.city || '', zone: nm(p.bless_zone_id), cls: p.bless_class ? String(p.bless_class).toUpperCase() : '', last: o.last, orders: o.n, month: Math.round(o.amt / 12), avgOrder: o.n ? Math.round(o.amt / o.n) : 0, open: Math.round(w.open), overdue: Math.round(w.overdue) }; })
+    .sort((a, b) => b.month - a.month || a.name.localeCompare(b.name));
+  custCache.set(key, { at: Date.now(), list });
+  return list;
+}
+
+async function actualOf(cfg, odooName, week, visits) {
+  const uid = await odooUid(cfg, odooName), end = addD(week, 6), ids = [...new Set(visits.map((v) => v.partnerId).filter(Boolean))];
+  const [vs, os] = await Promise.all([
+    uid ? sr(cfg, 'bless.visit', [['user_id', '=', uid], ['date', '>=', addD(week, -1) + ' 22:00:00'], ['date', '<=', end + ' 22:00:00'], ['state', '!=', 'cancelled']], ['partner_id', 'date', 'state', 'outcome', 'order_amount', 'collection_amount'], { limit: 2000 }).catch(() => []) : [],
+    ids.length ? sr(cfg, 'sale.order', [['partner_id', 'in', ids], ['state', 'in', ['sale', 'done']], ['date_order', '>=', addD(week, -1) + ' 22:00:00'], ['date_order', '<=', end + ' 22:00:00']], ['partner_id', 'amount_untaxed', 'user_id'], { limit: 2000 }).catch(() => []) : [],
+  ]);
+  const day = (s) => { const t = Date.parse(String(s).replace(' ', 'T') + 'Z'); return Number.isFinite(t) ? fmtDay.format(new Date(t)) : ''; };
+  const visitsDone = vs.filter((v) => v.state === 'done').map((v) => ({ partner: nid(v.partner_id), name: nm(v.partner_id), day: day(v.date), outcome: v.outcome || '', amount: Math.round(Number(v.order_amount) || 0), collected: Math.round(Number(v.collection_amount) || 0) }));
+  const ordered = {}; for (const o of os) { const id = nid(o.partner_id); ordered[id] = (ordered[id] || 0) + Math.round(Number(o.amount_untaxed) || 0); }
+  const planned = new Set(ids);
+  return { linked: !!uid, visits: visitsDone, ordered, unplanned: visitsDone.filter((v) => !planned.has(v.partner)).length };
+}
+
+/* ---------- the API ---------- */
+export async function weekplanApi(req, res) {
+  await ensure();
+  const u = await requireUser(req), q = db(), what = String(req.query.wp);
+  const links = async () => new Map((await q`SELECT user_id, odoo_name FROM track_links`).map((r) => [r.user_id, r.odoo_name]));
+
+  if (req.method === 'GET') {
+    if (what === 'me') {
+      const vis = await visible(q, u), L = await links();
+      const out = { me: { id: u.id, role: u.role }, today: today(), people: vis.map((x) => ({ id: x.id, name: x.username, role: x.role, odoo: L.get(x.id) || '' })), canManage: isSA(u) || u.role === 'district_manager', admin: isSA(u) };
+      if (isSA(u)) {
+        const all = await people(q), rows = await q`SELECT manager_id, rep_id FROM wp_managers`;
+        out.managers = all.filter((x) => x.role === 'district_manager').map((m) => ({ id: m.id, name: m.username, reps: rows.filter((r) => r.manager_id === m.id).map((r) => r.rep_id) }));
+        out.reps = all.filter((x) => x.role === 'salesperson').map((x) => ({ id: x.id, name: x.username }));
+        const c = odooConfig();
+        if (!c.missing.length) out.odooNames = (await call(c, 'res.users', 'search_read', [[['share', '=', false]]], { fields: ['name'], limit: 400, context: { active_test: false } }).catch(() => [])).map((x) => x.name).filter(Boolean).sort();
+      }
+      return res.json(out);
+    }
+    if (what === 'week' || what === 'actual') {
+      const owner = String(req.query.user || u.id), week = String(req.query.week || ''); if (!isSat(week)) throw new HttpError(400, 'Pick a week (it starts on a Saturday).');
+      const r = await rights(q, u, owner); if (!r.see) throw new HttpError(403, 'You cannot see this plan.');
+      const w = await weekRow(q, owner, week, false);
+      const vrows = w ? await q`SELECT * FROM wp_visits WHERE week_id = ${w.id} ORDER BY day, id` : [];
+      const visits = vrows.map(mapVisit);
+      if (what === 'actual') {
+        const c = odooConfig(); if (c.missing.length) return res.json({ linked: false, visits: [], ordered: {} });
+        const L = await links(); return res.json(await actualOf(c, L.get(owner) || '', week, visits));
+      }
+      const joint = (await q`SELECT v.*, w.user_id AS owner FROM wp_visits v JOIN wp_weeks w ON w.id = v.week_id WHERE v.joint_id = ${owner} AND v.day >= ${week} AND v.day <= ${addD(week, 6)} ORDER BY v.day`).map((v) => ({ ...mapVisit(v), owner: v.owner }));
+      const comments = w ? (await q`SELECT * FROM wp_comments WHERE week_id = ${w.id} ORDER BY at`).map((c) => ({ id: Number(c.id), visit: c.visit_id ? Number(c.visit_id) : 0, user: c.user_id, body: c.body, at: Number(c.at) })) : [];
+      const log = w ? (await q`SELECT * FROM wp_log WHERE week_id = ${w.id} ORDER BY at DESC LIMIT 60`).map((l) => ({ user: l.user_id, text: l.text, at: Number(l.at) })) : [];
+      const names = Object.fromEntries((await people(q)).map((x) => [x.id, x.username]));
+      return res.json({ week: mapWeek(w, owner, week), names, visits, joint, comments, log, can: { edit: canEdit(r, w), manage: r.manager, own: r.own, comment: r.own || r.manager } });
+    }
+    if (what === 'team') {
+      const week = String(req.query.week || ''); if (!isSat(week)) throw new HttpError(400, 'Pick a week.');
+      const vis = (await visible(q, u)).filter((x) => x.id !== u.id || isSA(u));
+      const ids = vis.map((x) => x.id); if (!ids.length) return res.json({ rows: [] });
+      const ws = await q`SELECT * FROM wp_weeks WHERE week = ${week} AND user_id = ANY(${ids})`;
+      const agg = ws.length ? await q`SELECT week_id, COUNT(*)::int AS n, COUNT(DISTINCT partner)::int AS custs, COUNT(DISTINCT NULLIF(zone, ''))::int AS zones, COALESCE(SUM(exp_order), 0)::float AS ord, COALESCE(SUM(exp_collect), 0)::float AS cash, COUNT(joint_id)::int AS joint FROM wp_visits WHERE week_id = ANY(${ws.map((w) => w.id)}) GROUP BY week_id` : [];
+      const cm = ws.length ? await q`SELECT week_id, COUNT(*)::int AS n FROM wp_comments WHERE week_id = ANY(${ws.map((w) => w.id)}) GROUP BY week_id` : [];
+      const A = new Map(agg.map((a) => [String(a.week_id), a])), C = new Map(cm.map((c) => [String(c.week_id), c.n]));
+      return res.json({ due: dueOf(week), rows: vis.map((p) => { const w = ws.find((x) => x.user_id === p.id), a = (w && A.get(String(w.id))) || {}; return { user: p.id, name: p.username, role: p.role, status: w ? w.status : 'none', submittedAt: w ? Number(w.submitted_at) || 0 : 0, visits: a.n || 0, customers: a.custs || 0, zones: a.zones || 0, expOrder: Math.round(a.ord || 0), expCollect: Math.round(a.cash || 0), joint: a.joint || 0, comments: (w && C.get(String(w.id))) || 0 }; }) });
+    }
+    if (what === 'cust') {
+      const owner = String(req.query.user || u.id), r = await rights(q, u, owner); if (!r.see) throw new HttpError(403, 'You cannot see this plan.');
+      const c = odooConfig(); if (c.missing.length) return res.json({ linked: false, list: [] });
+      const L = await links(), name = L.get(owner) || '', qs = txt(req.query.q, 60);
+      if (qs) { // any customer by name, for visits outside the person's own list
+        const got = await sr(c, 'res.partner', [['customer_rank', '>', 0], '|', ['name', 'ilike', qs], ['city', 'ilike', qs]], ['display_name', 'city', 'bless_zone_id', 'bless_class'], { limit: 30 }).catch(() => []);
+        return res.json({ linked: !!name, list: got.map((p) => ({ id: p.id, name: p.display_name, city: p.city || '', zone: nm(p.bless_zone_id), cls: p.bless_class ? String(p.bless_class).toUpperCase() : '', month: 0, avgOrder: 0, overdue: 0 })) });
+      }
+      return res.json({ linked: !!name, odoo: name, list: name ? await customersOf(c, name) : [] });
+    }
+    throw new HttpError(400, 'Unknown request.');
+  }
+
+  /* ---------- changes ---------- */
+  const b = req.body || {}, act = String(b.action || ''), now = Date.now();
+  const names = new Map((await people(q)).map((x) => [x.id, x.username])), who = (id) => names.get(id) || 'someone';
+  const loadVisit = async (id) => { const v = (await q`SELECT v.*, w.status, w.user_id AS owner, w.week FROM wp_visits v JOIN wp_weeks w ON w.id = v.week_id WHERE v.id = ${Number(id) || 0}`)[0]; if (!v) throw new HttpError(404, 'That visit is gone. Refresh the page.'); return v; };
+  const fields = (x) => ({ objective: OBJECTIVES.includes(x.objective) ? x.objective : 'other', expOrder: money(x.expOrder), expCollect: money(x.expCollect), products: txt(x.products, 400), note: txt(x.note, 1000) });
+  const touchWeek = (id) => q`UPDATE wp_weeks SET updated_at = ${now} WHERE id = ${id}`;
+
+  if (act === 'assign') {
+    if (!isSA(u)) throw new HttpError(403, 'Only the Super Admin can do that.');
+    const m = String(b.manager || ''), reps = (Array.isArray(b.reps) ? b.reps : []).map(String).slice(0, 200);
+    const mu = (await q`SELECT role FROM users WHERE id = ${m}`)[0]; if (!mu || mu.role !== 'district_manager') throw new HttpError(400, 'Pick a district manager.');
+    await q`DELETE FROM wp_managers WHERE manager_id = ${m}`;
+    for (const r of reps) await q`INSERT INTO wp_managers (manager_id, rep_id) VALUES (${m}, ${r}) ON CONFLICT DO NOTHING`;
+    return res.json({ ok: true });
+  }
+  if (act === 'link') {
+    if (!isSA(u)) throw new HttpError(403, 'Only the Super Admin can do that.');
+    const id = String(b.user || ''), name = txt(b.odooName, 120); if (!id) throw new HttpError(400, 'Pick a person.');
+    await q`INSERT INTO track_links (user_id, odoo_name) VALUES (${id}, ${name}) ON CONFLICT (user_id) DO UPDATE SET odoo_name = EXCLUDED.odoo_name`;
+    custCache.clear(); return res.json({ ok: true });
+  }
+  if (act === 'add') {
+    const owner = String(b.user || u.id), week = String(b.week || ''), day = String(b.day || '');
+    if (!isSat(week) || !isDay(day) || day < week || day > addD(week, 6) || new Date(day + 'T00:00:00Z').getUTCDay() === 5) throw new HttpError(400, 'Pick a working day of that week.');
+    const r = await rights(q, u, owner); if (!r.own && !r.manager) throw new HttpError(403, 'You cannot change this plan.');
+    const w = await weekRow(q, owner, week, true); if (!canEdit(r, w)) throw new HttpError(403, w.status === 'approved' ? 'This week is approved. Ask your district manager to change it.' : 'You cannot change this plan.');
+    const p = b.customer || {}, partner = txt(p.name, 160); if (!partner) throw new HttpError(400, 'Pick a customer.');
+    const f = fields(b);
+    const row = (await q`INSERT INTO wp_visits (week_id, user_id, day, partner_id, partner, city, zone, cls, objective, exp_order, exp_collect, products, note, created_by, updated_by, created_at, updated_at) VALUES (${w.id}, ${owner}, ${day}, ${Number(p.id) || null}, ${partner}, ${txt(p.city, 80)}, ${txt(p.zone, 80)}, ${txt(p.cls, 4)}, ${f.objective}, ${f.expOrder}, ${f.expCollect}, ${f.products}, ${f.note}, ${u.id}, ${u.id}, ${now}, ${now}) RETURNING *`)[0];
+    if (w.status !== 'draft' || !r.own) await logIt(q, w.id, u, `${who(u.id)} added a visit to ${partner} on ${wDay(day)}`);
+    await touchWeek(w.id); return res.json({ ok: true, visit: mapVisit(row) });
+  }
+  if (act === 'update' || act === 'delete' || act === 'join') {
+    const v = await loadVisit(b.id), r = await rights(q, u, v.owner);
+    if (act === 'join') {
+      if (!r.manager || u.role === 'ceo') throw new HttpError(403, 'Only their district manager can join a visit.');
+      const on = !!b.on; await q`UPDATE wp_visits SET joint_id = ${on ? u.id : null}, updated_at = ${now} WHERE id = ${v.id}`;
+      await logIt(q, v.week_id, u, `${who(u.id)} ${on ? 'will join' : 'will no longer join'} the visit to ${v.partner} on ${wDay(ymd(v.day))}`);
+      return res.json({ ok: true });
+    }
+    if (!canEdit(r, v)) throw new HttpError(403, v.status === 'approved' ? 'This week is approved. Ask your district manager to change it.' : 'You cannot change this plan.');
+    const was = mapVisit(v);
+    if (act === 'delete') {
+      await q`DELETE FROM wp_comments WHERE visit_id = ${v.id}`; await q`DELETE FROM wp_visits WHERE id = ${v.id}`;
+      if (v.status !== 'draft' || !r.own) await logIt(q, v.week_id, u, `${who(u.id)} removed the visit to ${v.partner} on ${wDay(was.day)}`);
+      await touchWeek(v.week_id); return res.json({ ok: true });
+    }
+    const day = b.day !== undefined ? String(b.day) : was.day, wk = ymd(v.week);
+    if (!isDay(day) || day < wk || day > addD(wk, 6) || new Date(day + 'T00:00:00Z').getUTCDay() === 5) throw new HttpError(400, 'Pick a working day of that week.');
+    const f = fields({ ...was, ...b });
+    await q`UPDATE wp_visits SET day = ${day}, objective = ${f.objective}, exp_order = ${f.expOrder}, exp_collect = ${f.expCollect}, products = ${f.products}, note = ${f.note}, updated_by = ${u.id}, updated_at = ${now} WHERE id = ${v.id}`;
+    if (v.status !== 'draft' || !r.own) {
+      const ch = []; if (day !== was.day) ch.push(`moved it from ${wDay(was.day)} to ${wDay(day)}`); if (f.expOrder !== was.expOrder) ch.push(`expected order ${was.expOrder} → ${f.expOrder}`); if (f.expCollect !== was.expCollect) ch.push(`expected cash ${was.expCollect} → ${f.expCollect}`); if (f.objective !== was.objective) ch.push('changed the goal'); if (f.products !== was.products) ch.push('changed the products'); if (f.note !== was.note) ch.push('changed the note');
+      if (ch.length) await logIt(q, v.week_id, u, `${who(u.id)} edited the visit to ${v.partner}: ${ch.join(', ')}`);
+    }
+    await touchWeek(v.week_id); return res.json({ ok: true });
+  }
+  if (act === 'comment') {
+    const body = txt(b.body, 1500); if (!body) throw new HttpError(400, 'Write something first.');
+    let weekId = Number(b.weekId) || 0, visitId = Number(b.visitId) || 0, owner;
+    if (visitId) { const v = await loadVisit(visitId); weekId = Number(v.week_id); owner = v.owner; }
+    else { const w = (await q`SELECT * FROM wp_weeks WHERE id = ${weekId}`)[0]; if (!w) throw new HttpError(404, 'That plan is gone.'); owner = w.user_id; }
+    const r = await rights(q, u, owner); if (!r.own && !r.manager) throw new HttpError(403, 'You cannot comment on this plan.');
+    const c = (await q`INSERT INTO wp_comments (week_id, visit_id, user_id, body, at) VALUES (${weekId}, ${visitId || null}, ${u.id}, ${body}, ${now}) RETURNING id`)[0];
+    return res.json({ ok: true, id: Number(c.id) });
+  }
+  if (['submit', 'approve', 'sendback', 'reopen'].includes(act)) {
+    const owner = String(b.user || u.id), week = String(b.week || ''); if (!isSat(week)) throw new HttpError(400, 'Pick a week.');
+    const r = await rights(q, u, owner); if (!r.own && !r.manager) throw new HttpError(403, 'You cannot change this plan.');
+    const w = await weekRow(q, owner, week, act === 'submit');
+    if (!w) throw new HttpError(404, 'There is no plan for that week yet.');
+    if (act === 'submit') {
+      if (!r.own) throw new HttpError(403, 'Only the person who plans can submit.');
+      const [{ n }] = await q`SELECT COUNT(*)::int AS n FROM wp_visits WHERE week_id = ${w.id}`; if (!n) throw new HttpError(400, 'Add at least one visit first.');
+      if (w.status === 'approved') throw new HttpError(400, 'This week is already approved.');
+      await q`UPDATE wp_weeks SET status = 'submitted', submitted_at = ${now}, updated_at = ${now} WHERE id = ${w.id}`;
+      await logIt(q, w.id, u, `${who(u.id)} submitted the plan${now > dueOf(week) ? ' (after the Thursday deadline)' : ''}`);
+      return res.json({ ok: true });
+    }
+    if (!r.manager || u.role === 'ceo') throw new HttpError(403, "Only their district manager or the Super Admin can do that.");
+    if (act === 'approve') { await q`UPDATE wp_weeks SET status = 'approved', decided_by = ${u.id}, decided_at = ${now}, updated_at = ${now} WHERE id = ${w.id}`; await logIt(q, w.id, u, `${who(u.id)} approved the plan`); }
+    if (act === 'sendback') {
+      const body = txt(b.body, 1500); if (!body) throw new HttpError(400, 'Say what should change.');
+      await q`UPDATE wp_weeks SET status = 'changes', decided_by = ${u.id}, decided_at = ${now}, updated_at = ${now} WHERE id = ${w.id}`;
+      await q`INSERT INTO wp_comments (week_id, user_id, body, at) VALUES (${w.id}, ${u.id}, ${body}, ${now})`;
+      await logIt(q, w.id, u, `${who(u.id)} sent the plan back for changes`);
+    }
+    if (act === 'reopen') { await q`UPDATE wp_weeks SET status = 'submitted', updated_at = ${now} WHERE id = ${w.id}`; await logIt(q, w.id, u, `${who(u.id)} unlocked the plan`); }
+    return res.json({ ok: true });
+  }
+  throw new HttpError(400, 'Unknown action.');
+}

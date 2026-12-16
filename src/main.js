@@ -8,6 +8,7 @@ import { cashPage, initCash } from './cashflow.js';
 import { salariesPage, initSalaries } from './salaries.js';
 import { tmEnter, shiftEnter, shiftBoot, initMonitor } from './monitor.js';
 import { mkEnter, initMarketing, mkLeaveOk, mkClean } from './marketing.js';
+import { wpEnter, initWeekplan } from './weekplan.js';
 
 const ROLES=[
   {key:'super_admin',label:'Super Admin',tok:'--role-sa'},
@@ -22,6 +23,7 @@ const ROLES=[
   {key:'finance',label:'Finance',tok:'--role-fi'},
   {key:'warehouse',label:'Warehouse',tok:'--role-wh'},
   {key:'marketing_specialist',label:'Marketing Specialist',tok:'--role-ms'},
+  {key:'district_manager',label:'District Manager',tok:'--role-dm'},
 ];
 const ROLE=Object.fromEntries(ROLES.map(r=>[r.key,r]));
 const TYPES={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',svg:'image/svg+xml',mp4:'video/mp4',webm:'video/webm',pdf:'application/pdf',txt:'text/plain',csv:'text/csv',md:'text/markdown',json:'application/json'};
@@ -237,7 +239,7 @@ function showLogin(){try{const k=document.getElementById('kat');if(k)k.innerHTML
 const validName=u=>u.length>=2&&u.length<=40;
 
 /* ---------- app shell ---------- */
-const NAV_ICON={mkt:'<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1Z"/><path d="M15 9a3 3 0 0 1 0 6M18 6.500a7 7 0 0 1 0 11"/>',monitor:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="m7 12 3-3 2 2 4-4"/>',shift:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',map:'<path d="M9 4 3 6.500v13.500l6-2.500 6 2.500 6-2.500V4l-6 2.500L9 4Z"/><path d="M9 4v13.500M15 6.500V20"/>',stock:'<path d="M3 7l9-4 9 4-9 4z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/>',quotes:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h4"/>',invoices:'<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/>',warehouse:'<path d="M3 9l9-6 9 6v12H3z"/><path d="M7 21v-8h10v8M7 17h10"/>',
+const NAV_ICON={wplan:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7 14h3M7 17h6"/>',mkt:'<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1Z"/><path d="M15 9a3 3 0 0 1 0 6M18 6.500a7 7 0 0 1 0 11"/>',monitor:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="m7 12 3-3 2 2 4-4"/>',shift:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',map:'<path d="M9 4 3 6.500v13.500l6-2.500 6 2.500 6-2.500V4l-6 2.500L9 4Z"/><path d="M9 4v13.500M15 6.500V20"/>',stock:'<path d="M3 7l9-4 9 4-9 4z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/>',quotes:'<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h6M9 16h4"/>',invoices:'<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/>',warehouse:'<path d="M3 9l9-6 9 6v12H3z"/><path d="M7 21v-8h10v8M7 17h10"/>',
   hub:'<path d="M4 11.5 12 5l8 6.5"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/>',
   dash:'<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
   home:'<rect x="4" y="4" width="7" height="7" rx="1.500"/><rect x="13" y="4" width="7" height="7" rx="1.500"/><rect x="4" y="13" width="7" height="7" rx="1.500"/><rect x="13" y="13" width="7" height="7" rx="1.500"/>',
@@ -271,10 +273,10 @@ function applySideMin(){document.body.classList.toggle('side-min',sideMin())}
 function toggleSide(){try{localStorage.setItem(SIDE_MIN_KEY,sideMin()?'0':'1')}catch(e){document.body.classList.toggle('side-min')}applySideMin()}
 function navItems(){
   const nu=unreadNotes().length;
-  if(isAdmin())return [['hub','Home'],['dash','Dashboards'],['monitor','Team Monitor'],['home','Team overview'],['send','Send instruction'],['content','All content'],['catalog','Catalogue'],['mkt','Marketing plan'],...qtNav(),['eval','Evaluation'],['team','Team by role'],['notes','Notifications',nu],['act','Activity'],['users','Users'],['priv','User privileges'],['map','Live map'],['game','Bless Game']];
-  if(isCeo())return [['hub','Home'],['dash','Dashboards'],['mkt','Marketing plan'],['map','Live map'],...(myReports().includes('monitor')?[['monitor','Team Monitor']]:[]),...qtNav(),['catalog','Catalogue'],['game','Bless Game'],...(myReports().includes('act')?[['act','Activity']]:[])];
+  if(isAdmin())return [['hub','Home'],['dash','Dashboards'],['monitor','Team Monitor'],['home','Team overview'],['send','Send instruction'],['content','All content'],['catalog','Catalogue'],['mkt','Marketing plan'],['wplan','Weekly plans'],...qtNav(),['eval','Evaluation'],['team','Team by role'],['notes','Notifications',nu],['act','Activity'],['users','Users'],['priv','User privileges'],['map','Live map'],['game','Bless Game']];
+  if(isCeo())return [['hub','Home'],['dash','Dashboards'],['mkt','Marketing plan'],['wplan','Weekly plans'],['map','Live map'],...(myReports().includes('monitor')?[['monitor','Team Monitor']]:[]),...qtNav(),['catalog','Catalogue'],['game','Bless Game'],...(myReports().includes('act')?[['act','Activity']]:[])];
   const pending=myInstructions().filter(i=>!responded(i.id)).length;
-  const base=[['home','Instructions',pending],['shift','My shift'],...(myReports().some(r=>r==='mkt'||r==='mkt_edit')?[['mkt','Marketing plan']]:[]),...(myReports().includes('monitor')?[['monitor','Team Monitor']]:[]),...qtNav(),['uploads','My uploads'],['catalog','Catalogue'],['game','Bless Game'],['notes','Notifications',nu],['team','Team by role']];
+  const base=[['home','Instructions',pending],...(['salesperson','district_manager'].includes(S.me&&S.me.role)?[['wplan','Weekly plan']]:[]),['shift','My shift'],...(myReports().some(r=>r==='mkt'||r==='mkt_edit')?[['mkt','Marketing plan']]:[]),...(myReports().includes('monitor')?[['monitor','Team Monitor']]:[]),...qtNav(),['uploads','My uploads'],['catalog','Catalogue'],['game','Bless Game'],['notes','Notifications',nu],['team','Team by role']];
   return hasGrants()?[...base,['hub','Reports'],...GRANT.filter(g=>['dash','act'].includes(g[0])&&myReports().includes(g[0])).map(g=>[g[0],g[1]])]:base;
 }
 function showApp(){
@@ -314,7 +316,8 @@ function mount(){
   if(S.route==='mkt'&&!isAdmin()&&!isCeo()&&!myReports().some(r=>r==='mkt'||r==='mkt_edit'))S.route='home';
   if(S.route==='monitor'&&!isAdmin()&&!myReports().includes('monitor'))S.route=isCeo()?'hub':'home';
   if(S.route==='shift'&&(isAdmin()||isCeo()))S.route='hub';
-  if(isCeo()){if(!['hub','dash','shop','odoo','meta','catalog','game','stock','map','monitor','mkt',...qtRoutes].includes(S.route)&&!(S.route==='act'&&canSee('act')))S.route='hub'}
+  if(S.route==='wplan'&&!isAdmin()&&!isCeo()&&!['salesperson','district_manager'].includes(S.me&&S.me.role))S.route='home';
+  if(isCeo()){if(!['hub','dash','shop','odoo','meta','catalog','game','stock','map','monitor','mkt','wplan',...qtRoutes].includes(S.route)&&!(S.route==='act'&&canSee('act')))S.route='hub'}
   else if(!isAdmin()&&['hub','dash','send','content','users','priv','shop','eval','odoo','meta','act'].includes(r)){if(!(r==='hub'?hasGrants():canSee(r)))S.route='home'}
   if(S.route==='hub')v.innerHTML=`<div id="live"></div>`;
   else if(S.route==='dash'){v.innerHTML=`<div id="live"></div>`;if(!S.dash.d.shop&&!S.dash.busy)loadDash(false,true)}
@@ -351,6 +354,7 @@ function mount(){
   else if(S.route==='stock'){v.innerHTML=`<div id="live"></div>`;setTimeout(stEnter,0)}
   else if(S.route==='map'){v.innerHTML=`<div id="live"></div>`;setTimeout(mpEnter,0)}
   else if(S.route==='mkt'){v.innerHTML=`<div id="live"></div>`;setTimeout(mkEnter,0)}
+  else if(S.route==='wplan'){v.innerHTML=`<div id="live"></div>`;setTimeout(wpEnter,0)}
   else if(S.route==='monitor'){v.innerHTML=`<div id="live"></div>`;setTimeout(tmEnter,0)}
   else if(S.route==='shift'){v.innerHTML=`<div id="live"></div>`;setTimeout(shiftEnter,0)}
   else if(S.route==='priv')v.innerHTML=`<div class="head"><div><h1>User privileges</h1><p>Choose exactly which reports each person can open. Changes save at once and apply the next time they open the hub or reload.</p></div></div><div id="live"></div>`;
@@ -2778,6 +2782,7 @@ initKpi({money:v=>money(v),esc,rerender:()=>renderOdoo()});
 initCash({money:v=>money(v),esc,rerender:()=>renderOdoo()});
 initSalaries({money:v=>money(v),esc,rerender:()=>renderOdoo()});
 initMarketing({api,esc,users:()=>S.users||[],route:()=>S.route,toast});
+initWeekplan({api,esc,route:()=>S.route,toast});
 initMonitor({api,esc,avatar:a=>avatarSVG(a),roles:ROLES,users:()=>S.users||[],route:()=>S.route,toast});
 const OD_CEO=new Set(['forecast']); // Super Admin and CEO only
 const odTabOk=t=>isAdmin()||isCeo()||myReports().includes('dash')||myReports().includes('odoo')||myReports().includes('odoo:'+t);
@@ -4139,7 +4144,7 @@ window.addEventListener('appinstalled',()=>{pwaEv=null;toast('Bless Hub installe
 if('serviceWorker' in navigator&&location.protocol==='https:'){window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}))}
 
 /* ---- App shell for phones: top app bar, floating tab bar, "More" sheet ---- */
-const TAB_SHORT={'Team Monitor':'Monitor','My shift':'Shift','Team overview':'Team','Send instruction':'Send','All content':'Content','Notifications':'Alerts','Quotations':'Quotes','My uploads':'Uploads','Instructions':'Tasks','Team by role':'Team','User privileges':'Access','Bless Game':'Game','Stock · preview':'Stock','Dashboards':'Reports','Marketing plan':'Marketing'};
+const TAB_SHORT={'Weekly plan':'Plan','Weekly plans':'Plans','Team Monitor':'Monitor','My shift':'Shift','Team overview':'Team','Send instruction':'Send','All content':'Content','Notifications':'Alerts','Quotations':'Quotes','My uploads':'Uploads','Instructions':'Tasks','Team by role':'Team','User privileges':'Access','Bless Game':'Game','Stock · preview':'Stock','Dashboards':'Reports','Marketing plan':'Marketing'};
 const AB_ICO={more:'<path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"/>',x:'<path d="M6 6l12 12M18 6 6 18"/>',moon:'<path d="M21 12.800A9 9 0 1 1 11.200 3a7 7 0 0 0 9.800 9.800z"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/>',out:'<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/>',pen:'<path d="M4 20h4L19 9l-4-4L4 16z"/>'};
 const abIco=k=>`<svg class="ni" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${AB_ICO[k]}</svg>`;
 function navOn(k){return dashSys()?k==='dash':S.route===k||(S.route==='ins'&&k===(isAdmin()?'send':'home'))||(S.route==='quote'&&k==='quotes')||(S.route==='invoice'&&k==='invoices')}
