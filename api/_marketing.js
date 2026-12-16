@@ -7,6 +7,9 @@
  *               { action: 'quarter', year, q: 1..4, data, at }
  *               { action: 'month',   year, m: 1..12, data, at }
  *               { action: 'settings', year, data, at }       sections (rows), budget categories, extra month fields
+ *               { action: 'import', year, data, sample } fill an empty year with a whole plan (e.g. a sample; sample=true shows the sample banner)
+ *               { action: 'keep', year }                 the sample becomes your plan (flag removed)
+ *               { action: 'clear', year }                remove a sample plan (only while it is still a sample)
  *               { action: 'copy',    year, from }            start a year from another year's plan (structure only)
  *
  * `at` is the updated time of that part when the editor opened it; a newer save in between is refused so one
@@ -112,6 +115,7 @@ export const emptyPlan = () => ({ year: {}, quarters: {}, months: {} });
 export function applyPart(plan, part, key, data, at, now, by) {
   const p = plan && typeof plan === 'object' ? { year: plan.year || {}, quarters: { ...(plan.quarters || {}) }, months: { ...(plan.months || {}) } } : emptyPlan();
   if (plan && plan.settings) p.settings = plan.settings;
+  if (plan && plan.sample) p.sample = true;
   const cur = part === 'settings' ? p.settings : part === 'year' ? p.year : part === 'quarter' ? p.quarters[key] : p.months[key];
   if (cur && cur.at && at !== undefined && at !== null && Number(at) < Number(cur.at)) throw new HttpError(409, `This was changed by ${cur.by || 'someone'} after you opened it. Reload the page to see their version, then make your change again.`);
   const clean = part === 'settings' ? cleanSettings(data) : part === 'year' ? cleanYear(data) : part === 'quarter' ? cleanQuarter(data) : cleanMonth(data);
@@ -166,7 +170,20 @@ export async function marketingApi(req, res) {
   if (!admin && (req.body || {}).action === 'settings') throw new HttpError(403, 'Only the Super Admin can customize sections, fields and budget categories.');
   const b = req.body || {}, year = yearOf(b.year), now = Date.now(), by = me.username || '';
   let plan;
-  if (b.action === 'copy') {
+  if (b.action === 'import') {
+    const have = await load(year);
+    if (have && (Object.keys(have.data.months || {}).length || (have.data.year && have.data.year.theme))) throw new HttpError(409, `${year} already has a plan. A plan can only be imported into an empty year.`);
+    const s = b.data && typeof b.data === 'object' ? b.data : {};
+    plan = { settings: { ...cleanSettings(s.settings || DEFAULT_SETTINGS), at: now, by }, year: { ...cleanYear(s.year), at: now, by }, quarters: {}, months: {} };
+    if (b.sample) plan.sample = true;
+    for (const [k, q] of Object.entries(s.quarters || {})) if (/^Q[1-4]$/.test(k)) plan.quarters[k] = { ...cleanQuarter(q), at: now, by };
+    for (const [k, m] of Object.entries(s.months || {})) if (/^(0[1-9]|1[0-2])$/.test(k)) plan.months[k] = { ...cleanMonth(m), at: now, by };
+  } else if (b.action === 'keep' || b.action === 'clear') {
+    const have = await load(year);
+    if (!have || !have.data.sample) throw new HttpError(409, `${year} is not a sample plan.`);
+    if (b.action === 'clear') { await q`DELETE FROM marketing_plan WHERE year = ${year}`; return res.json({ ok: true, year, cleared: true }); }
+    plan = { ...have.data }; delete plan.sample;
+  } else if (b.action === 'copy') {
     const from = yearOf(b.from), src = await load(from);
     if (!src) throw new HttpError(404, `There is no plan for ${from} to copy.`);
     const have = await load(year);
