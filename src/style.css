@@ -3081,3 +3081,4 @@ body{margin:0}
 .wp-areas{margin-top:8px}
 .wp-mgr{display:grid;gap:8px;border-bottom:1px solid var(--line);padding:10px 0}
 .wp-ticks{display:flex;flex-wrap:wrap;gap:6px 16px}.wp-ticks label{display:flex;gap:6px;align-items:center;font-size:.9rem}
+.wp-sub{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:8px 0 2px;font-weight:600}

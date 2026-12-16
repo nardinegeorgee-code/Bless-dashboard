@@ -10,7 +10,7 @@
  *   GET  ?wp=me                                  -> who I am here, the people I can see, assignments (Super Admin)
  *   GET  ?wp=week&user=ID&week=YYYY-MM-DD        -> one person's week: visits, comments, changes, joint visits
  *   GET  ?wp=team&week=YYYY-MM-DD                -> managers: every visible person's week at a glance
- *   GET  ?wp=cust&user=ID[&q=text]               -> customers for the picker (their zones and buyers, from Odoo)
+ *   GET  ?wp=cust&user=ID[&cq=text]              -> customers for the picker (their zones and buyers, or any Odoo customer by name)
  *   GET  ?wp=actual&user=ID&week=YYYY-MM-DD      -> what really happened in Odoo that week
  *   POST ?wp=1 { action: add | update | delete | join | comment | submit | approve | sendback | reopen | assign | link }
  */
@@ -178,9 +178,10 @@ export async function weekplanApi(req, res) {
     if (what === 'cust') {
       const owner = String(req.query.user || u.id), r = await rights(q, u, owner); if (!r.see) throw new HttpError(403, 'You cannot see this plan.');
       const c = odooConfig(); if (c.missing.length) return res.json({ linked: false, list: [] });
-      const L = await links(), name = L.get(owner) || '', qs = txt(req.query.q, 60);
-      if (qs) { // any customer by name, for visits outside the person's own list
-        const got = await sr(c, 'res.partner', [['customer_rank', '>', 0], '|', ['name', 'ilike', qs], ['city', 'ilike', qs]], ['display_name', 'city', 'bless_zone_id', 'bless_class'], { limit: 30 }).catch(() => []);
+      const L = await links(), name = L.get(owner) || '', qs = txt(req.query.cq, 60); // not "q": /api/data?q= is Quotations
+      if (qs) { // any customer in Odoo by name, reference or city, for visits outside the person's own list
+        const got = await sr(c, 'res.partner', ['&', '|', ['customer_rank', '>', 0], ['bless_zone_id', '!=', false], '|', '|', ['name', 'ilike', qs], ['ref', 'ilike', qs], ['city', 'ilike', qs]], ['display_name', 'city', 'bless_zone_id', 'bless_class'], { limit: 40 })
+          .catch(() => sr(c, 'res.partner', [['customer_rank', '>', 0], '|', ['name', 'ilike', qs], ['city', 'ilike', qs]], ['display_name', 'city', 'bless_zone_id', 'bless_class'], { limit: 40 }).catch(() => []));
         return res.json({ linked: !!name, list: got.map((p) => ({ id: p.id, name: p.display_name, city: p.city || '', zone: nm(p.bless_zone_id), cls: p.bless_class ? String(p.bless_class).toUpperCase() : '', month: 0, avgOrder: 0, overdue: 0 })) });
       }
       return res.json({ linked: !!name, odoo: name, list: name ? await customersOf(c, name) : [] });

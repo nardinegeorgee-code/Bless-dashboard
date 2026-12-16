@@ -7,7 +7,7 @@ export function initWeekplan(h) { H = { ...H, ...h }; }
 const OBJ = [['reorder', 'Take the reorder', 'blue'], ['collect', 'Collect money', 'red'], ['slab', 'Push to the next slab', 'purple'], ['products', 'Add new products', 'green'], ['first', 'First order', 'teal'], ['winback', 'Win back', 'orange'], ['relation', 'Keep in touch', 'gray'], ['other', 'Other', 'gray']];
 const OBJM = Object.fromEntries(OBJ.map(([k, l, c]) => [k, { l, c }]));
 const STATUS = { none: ['Not started', ''], draft: ['Draft', ''], submitted: ['Waiting for approval', 'warn'], changes: ['Sent back for changes', 'bad'], approved: ['Approved', 'ok'] };
-const W = { me: null, err: '', week: '', who: '', view: 'person', group: 'day', data: null, actual: null, team: null, cust: null, form: null, cq: '', carea: '', far: null, open: new Set(), back: false, busy: false, settings: false };
+const W = { me: null, err: '', week: '', who: '', view: 'person', group: 'day', data: null, actual: null, team: null, cust: null, found: null, form: null, cq: '', carea: '', far: null, open: new Set(), back: false, busy: false, settings: false };
 
 /* ---------- small helpers ---------- */
 const e = (s) => H.esc(s);
@@ -49,12 +49,20 @@ async function reload() {
     H.api('GET', `/api/data?wp=actual&user=${encodeURIComponent(W.who)}&week=${W.week}`).then((a) => { W.actual = a; draw(); }).catch(() => {});
   }
 }
-async function loadCust(q) {
-  const key = W.who + '|' + (q || '');
+async function loadCust() {
+  const key = W.who;
   if (W.cust && W.cust.key === key) return;
   W.cust = { key, loading: true, list: [] }; drawForm();
-  const r = await H.api('GET', `/api/data?wp=cust&user=${encodeURIComponent(W.who)}${q ? '&q=' + encodeURIComponent(q) : ''}`).catch((err) => ({ err: err.message, list: [] }));
+  const r = await H.api('GET', `/api/data?wp=cust&user=${encodeURIComponent(W.who)}`).catch((err) => ({ err: err.message, list: [] }));
   if (W.cust && W.cust.key === key) { W.cust = { key, ...r }; drawForm(); }
+}
+/** Any customer in Odoo whose name, reference or city matches, as the person types. */
+async function findCust(q) {
+  q = q.trim(); if (q.length < 2) { W.found = null; drawForm(); return; }
+  if (W.found && W.found.q === q) return;
+  W.found = { q, loading: true, list: [] }; drawForm();
+  const r = await H.api('GET', `/api/data?wp=cust&user=${encodeURIComponent(W.who)}&cq=${encodeURIComponent(q)}`).catch((err) => ({ err: err.message, list: [] }));
+  if (W.found && W.found.q === q) { W.found = { q, ...r }; drawForm(); }
 }
 
 /* ---------- team view (managers) ---------- */
@@ -130,13 +138,21 @@ function personView() {
 
 /* ---------- the add / edit form ---------- */
 function custList() {
-  const c = W.cust; if (!c || c.loading) return '<p class="muted">Reading customers from Odoo…</p>'; if (c.err) return `<p class="rv-warn">${e(c.err)}</p>`;
-  const q = W.cq.trim().toLowerCase();
-  let list = (c.list || []).filter((x) => (!W.carea || x.zone === W.carea || (!x.zone && x.city === W.carea)) && (!q || (x.name + ' ' + x.city + ' ' + x.zone).toLowerCase().includes(q)));
-  const shown = list.slice(0, 12);
-  const none = !c.linked && !q ? '<p class="muted kp-s">This person is not linked to an Odoo salesperson yet, so type a customer name to search all customers. (The Super Admin can link them in Settings.)</p>' : '';
-  return `${none}${shown.map((x) => `<button type="button" class="wp-pick" data-wp="pick" data-v="${x.id}"><b>${e(x.name)}</b><span class="muted kp-s">${[x.cls ? 'Class ' + x.cls : '', x.zone, x.city].filter(Boolean).map(e).join(' · ')}</span><span class="kp-s">${x.avgOrder ? 'usual order ' + M(x.avgOrder) : ''}${x.overdue ? ` · <b class="kp-bad">owes ${M(x.overdue)}</b>` : ''}${x.last ? ' · last ' + e(fD(x.last)) : ''}</span></button>`).join('')}
-    ${q && !shown.length ? `<p class="muted">No match in this list. <button type="button" class="btn sm ghost" data-wp="searchall">Search all customers for “${e(W.cq)}”</button></p>` : ''}${list.length > 12 ? `<p class="muted kp-s">${list.length - 12} more: type to narrow down.</p>` : ''}`;
+  const c = W.cust || {}, q = W.cq.trim().toLowerCase();
+  const pick = (x) => `<button type="button" class="wp-pick" data-wp="pick" data-v="${x.id}"><b>${e(x.name)}</b><span class="muted kp-s">${[x.cls ? 'Class ' + x.cls : '', x.zone, x.city].filter(Boolean).map(e).join(' · ')}</span>${(() => { const bits = [x.avgOrder ? 'usual order ' + M(x.avgOrder) : '', x.overdue ? `<b class="kp-bad">owes ${M(x.overdue)}</b>` : '', x.last ? 'last order ' + e(fD(x.last)) : ''].filter(Boolean); return bits.length ? `<span class="kp-s">${bits.join(' · ')}</span>` : ''; })()}</button>`;
+  let out = '';
+  if (c.loading) out += '<p class="muted">Reading customers from Odoo…</p>';
+  else if (c.err) out += `<p class="rv-warn">${e(c.err)}</p>`;
+  const own = (c.list || []).filter((x) => (!W.carea || x.zone === W.carea || (!x.zone && x.city === W.carea)) && (!q || (x.name + ' ' + x.city + ' ' + x.zone).toLowerCase().includes(q)));
+  if (own.length) out += `<p class="wp-sub">${c.linked ? 'Their customers' : 'Customers'}</p>${own.slice(0, 12).map(pick).join('')}${own.length > 12 ? `<p class="muted kp-s">${own.length - 12} more: type to narrow down.</p>` : ''}`;
+  if (!c.loading && !c.linked && !q) out += '<p class="muted kp-s">Type a customer name, reference or city to search all customers in Odoo. (Link this person to their Odoo name in Settings and their own customers show here first.)</p>';
+  const f = W.found, ownIds = new Set(own.map((x) => x.id));
+  if (q.length >= 2) {
+    if (!f || f.loading) out += '<p class="muted">Searching all customers in Odoo…</p>';
+    else if (f.err) out += `<p class="rv-warn">${e(f.err)}</p>`;
+    else { const more = f.list.filter((x) => !ownIds.has(x.id)); out += more.length ? `<p class="wp-sub">All customers in Odoo</p>${more.map(pick).join('')}` : own.length ? '' : `<p class="muted">No customer in Odoo matches “${e(W.cq)}”.</p>`; }
+  }
+  return out;
 }
 function formHTML() {
   const f = W.form, c = W.cust, areas = c && c.list ? [...new Map(c.list.map((x) => [x.zone || x.city, 1])).keys()].filter(Boolean).slice(0, 14) : [];
@@ -187,14 +203,13 @@ document.addEventListener('click', (ev) => {
   if (a === 'person') { W.view = 'person'; W.who = v; W.form = null; W.cust = null; run(reload); return; }
   if (a === 'wk') { W.week = v; W.form = null; run(reload); return; }
   if (a === 'group') { W.group = v; draw(); return; }
-  if (a === 'add') { W.form = { day: v || days(W.week).find((x) => x >= (W.me.today || '')) || days(W.week)[0], objective: 'reorder', customer: null }; W.cq = ''; W.carea = ''; draw(); loadCust(''); document.querySelector('.wp-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (a === 'add') { W.form = { day: v || days(W.week).find((x) => x >= (W.me.today || '')) || days(W.week)[0], objective: 'reorder', customer: null }; W.cq = ''; W.carea = ''; W.found = null; draw(); loadCust(); document.querySelector('.wp-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (a === 'edit') { const x = d.visits.find((y) => y.id === +v); if (!x) return; W.form = { id: x.id, day: x.day, objective: x.objective, customer: { id: x.partnerId, name: x.partner, city: x.city, zone: x.zone, cls: x.cls }, expOrder: x.expOrder, expCollect: x.expCollect, products: x.products, note: x.note }; draw(); document.querySelector('.wp-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (a === 'fday') { W.form.day = v; draw(); return; }
   if (a === 'fobj') { W.form.objective = v; draw(); return; }
   if (a === 'carea') { W.carea = v; draw(); return; }
-  if (a === 'pick') { const x = (W.cust.list || []).find((y) => String(y.id) === v); if (!x) return; W.form.customer = x; if (!W.form.expOrder && x.avgOrder) W.form.expOrder = x.avgOrder; if (!W.form.expCollect && x.overdue) { W.form.expCollect = x.overdue; if (W.form.objective === 'reorder') W.form.objective = 'collect'; } draw(); return; }
+  if (a === 'pick') { const x = [...((W.cust && W.cust.list) || []), ...((W.found && W.found.list) || [])].find((y) => String(y.id) === v); if (!x) return; W.form.customer = x; if (!W.form.expOrder && x.avgOrder) W.form.expOrder = x.avgOrder; if (!W.form.expCollect && x.overdue) { W.form.expCollect = x.overdue; if (W.form.objective === 'reorder') W.form.objective = 'collect'; } draw(); return; }
   if (a === 'unpick') { W.form.customer = null; draw(); return; }
-  if (a === 'searchall') { W.cust = null; loadCust(W.cq.trim()); return; }
   if (a === 'cancel') { W.form = null; draw(); return; }
   if (a === 'save') { const f = W.form; run(async () => { if (f.id) await post({ action: 'update', id: f.id, day: f.day, objective: f.objective, expOrder: f.expOrder, expCollect: f.expCollect, products: f.products, note: f.note }); else await post({ action: 'add', user: W.who, week: W.week, day: f.day, customer: f.customer, objective: f.objective, expOrder: f.expOrder, expCollect: f.expCollect, products: f.products, note: f.note }); W.form = null; H.toast(f.id ? 'Visit saved' : 'Visit added'); await reload(); }); return; }
   if (a === 'del') { if (!confirm('Delete this visit from the plan?')) return; run(async () => { await post({ action: 'delete', id: +v }); await reload(); }); return; }
@@ -214,7 +229,7 @@ let ct = null;
 document.addEventListener('input', (ev) => {
   const t = ev.target; if (!t || !t.dataset || !t.dataset.wpi || H.route() !== 'wplan') return;
   const k = t.dataset.wpi;
-  if (k === 'cq') { W.cq = t.value; clearTimeout(ct); ct = setTimeout(drawForm, 150); return; }
+  if (k === 'cq') { W.cq = t.value; clearTimeout(ct); ct = setTimeout(() => { drawForm(); findCust(W.cq); }, 350); return; }
   if (W.form && ['expOrder', 'expCollect'].includes(k)) W.form[k] = Math.max(0, Math.round(Number(t.value) || 0));
   if (W.form && ['products', 'note'].includes(k)) W.form[k] = t.value;
 });
