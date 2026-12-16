@@ -19,10 +19,11 @@ import { reviewSections } from './_review.js';
 import { cashSections } from './_cashflow.js';
 import { salarySections } from './_salaries.js';
 import { kpiSections, kpiDetail } from './_kpi.js';
+import { paySections, savePaySalary } from './_pay.js';
 
 const TZ = process.env.DASHBOARD_TZ || 'Africa/Cairo';
 
-const TABS = ['policy', 'prices', 'live', 'plan', 'org', 'visits', 'customers', 'delivery', 'deals', 'quality', 'online', 'app', 'gifts', 'make', 'eta', 'brief', 'suppliers', 'raw', 'packaging', 'finished', 'inventory', 'sales', 'distributors', 'people', 'growth', 'review', 'fkpi', 'forecast', 'profit', 'cash', 'salaries', 'in', 'out', 'trial', 'pnl', 'balance', 'hr'];
+const TABS = ['policy', 'prices', 'live', 'plan', 'org', 'visits', 'customers', 'delivery', 'deals', 'quality', 'online', 'app', 'gifts', 'make', 'eta', 'brief', 'suppliers', 'raw', 'packaging', 'finished', 'inventory', 'sales', 'distributors', 'people', 'growth', 'review', 'fkpi', 'pay', 'forecast', 'profit', 'cash', 'salaries', 'in', 'out', 'trial', 'pnl', 'balance', 'hr'];
 const pad = (n) => String(n).padStart(2, '0');
 const n0 = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const pct = (a, b) => (b ? (a / b) * 100 : 0);
@@ -156,6 +157,7 @@ function build(tab, cfg, ctx) {
   if (tab === 'growth') return growthSections(cfg, ctx, { section });
   if (tab === 'review') return reviewSections(cfg, ctx, { section });
   if (tab === 'fkpi') return kpiSections(cfg, ctx, { section });
+  if (tab === 'pay') return paySections(cfg, ctx, { section });
   if (tab === 'cash') return cashSections(cfg, ctx, { section });
   if (tab === 'salaries') return salarySections(cfg, ctx, { section });
   if (tab === 'forecast') return forecastSections(cfg, ctx, { section, kindP });
@@ -972,9 +974,10 @@ export default route(async (req, res) => {
   if (req.query.catalog) return catalog(req, res); // the product catalogue is open to the whole team
   if (req.method === 'POST') {
     const me = await requireAdmin(req);
-    await dropCopies('odoo', '%tab=' + (req.body?.action === 'plan-save' ? 'plan' : req.body?.action === 'policy-save' ? 'p%' : req.body?.action === 'note' ? 'growth' : '') + '%'); // what a change shows on is read fresh next time
+    await dropCopies('odoo', '%tab=' + (req.body?.action === 'plan-save' ? 'plan' : req.body?.action === 'policy-save' || req.body?.action === 'pay-salary' ? 'p%' : req.body?.action === 'note' ? 'growth' : '') + '%'); // what a change shows on is read fresh next time
     if (req.body?.action === 'plan-save') { const rep = String(req.body.rep || '').trim().slice(0, 120); if (!rep) return res.status(400).json({ error: 'Pick a person.' }); const n = await savePlan(rep, req.body.months, me && me.username); return res.json({ ok: true, saved: n }); }
     if (req.body?.action === 'policy-save') { const p = await savePolicy(String(req.body.month || ''), req.body.policy, me && me.username); return res.json({ ok: true, policy: p }); }
+    if (req.body?.action === 'pay-salary') { await savePaySalary(req.body.person, req.body.amount, me && me.username); return res.json({ ok: true }); }
     if (req.body?.action === 'note') { await saveNote(req.body.key, req.body.note); return res.json({ ok: true }); }
     if (req.body?.action === 'rename-rep') {
       const from = String(req.body.from || '').trim(), to = String(req.body.to || '').trim();
@@ -990,7 +993,7 @@ export default route(async (req, res) => {
   // tab-by-tab access: people may be given only some Odoo tabs
   const askedTab = TABS.includes(req.query.tab) ? req.query.tab : 'suppliers';
   if (!req.query.notes && !req.query.fcmonth && !odooTabAllowed(viewer, askedTab)) return res.status(403).json({ error: 'You do not have access to this Odoo tab. Ask your Super Admin.' });
-  if (req.query.tab === 'growth' || req.query.tab === 'review' || req.query.tab === 'fkpi' || req.query.tab === 'salaries') await requireAdmin(req); // the Growth radar, Sales review, Field KPIs and employees' salaries are for the Super Admin only
+  if (req.query.tab === 'growth' || req.query.tab === 'review' || req.query.tab === 'fkpi' || req.query.tab === 'pay' || req.query.tab === 'salaries') await requireAdmin(req); // the Growth radar, Sales review, Field KPIs and employees' salaries are for the Super Admin only
   if (req.query.tab === 'forecast' && viewer.role !== 'super_admin' && viewer.role !== 'ceo') return res.status(403).json({ error: 'The Order forecast is for the Super Admin and the CEO.' });
   if (req.query.notes) { await requireAdmin(req); res.setHeader('Cache-Control', 'no-store'); return res.json({ notes: await loadNotes() }); }
   if (req.query.fcmonth) {

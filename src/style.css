@@ -3099,3 +3099,8 @@ body{margin:0}
 .wp-tre,.wp-tra{position:absolute;left:0;border-radius:6px}
 .wp-tre{top:0;height:14px;background:var(--accent-soft);border:1px dashed var(--accent)}
 .wp-tra{top:3px;height:8px;background:var(--accent)}
+/* Pay & KPIs (src/pay.js) */
+.py-t td{vertical-align:top}.py-t td:first-child{min-width:240px}.py-t td:nth-child(5){min-width:170px}
+.py-next{font-size:.78rem;color:var(--muted);margin-top:4px;line-height:1.45}.py-next b{color:var(--accent-text)}.py-next.ok{color:var(--ok)}
+.py-tot{font-size:1.05rem}
+.py-ed{display:inline-flex;gap:4px;align-items:center}.py-ed .input{width:110px}
