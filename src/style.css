@@ -3093,3 +3093,9 @@ body{margin:0}
 .wp-day{background:var(--surface);border:1px dashed var(--line);border-radius:14px;padding:10px 14px;margin:6px 0 4px}
 .wp-dayh{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline}
 .mk-sample{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border:1px solid var(--accent);background:var(--accent-soft)}.mk-sample>div:first-child{display:grid;gap:4px;max-width:760px}
+.wp-chk{display:flex;align-items:center;gap:6px;font-size:.88rem}
+.wp-bar{display:inline-block;width:90px;height:6px;border-radius:9px;background:var(--surface-2);overflow:hidden;vertical-align:middle}.wp-bar i{display:block;height:100%;background:var(--accent);border-radius:9px}
+.wp-tr{position:relative;height:14px;min-width:160px;margin-bottom:2px}
+.wp-tre,.wp-tra{position:absolute;left:0;border-radius:6px}
+.wp-tre{top:0;height:14px;background:var(--accent-soft);border:1px dashed var(--accent)}
+.wp-tra{top:3px;height:8px;background:var(--accent)}

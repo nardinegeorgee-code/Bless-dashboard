@@ -182,7 +182,7 @@ async function makeExamples(q, admin) {
     for (const week of [addD(thisW, -7), thisW, nextW]) { // last week complete, this week so far, next week planned
       const past = week <= thisW, due = dueOf(week);
       // next week: each person shows another state, so the whole cycle is visible side by side
-      const story = past ? 'approved' : ['changes', 'reapproved', 'submitted', 'approved'][pi % 4];
+      const story = week < thisW ? (pi % 2 ? 'approved' : 'reapproved') : past ? 'approved' : ['changes', 'reapproved', 'submitted', 'approved'][pi % 4]; // last week: half were sent back once
       const status = story === 'reapproved' ? 'approved' : story;
       const had = (await q`SELECT w.id, w.status, (SELECT COUNT(*) FROM wp_visits v WHERE v.week_id = w.id)::int AS n, (SELECT COUNT(*) FROM wp_comments c WHERE c.week_id = w.id)::int AS c FROM wp_weeks w WHERE w.user_id = ${p.id} AND w.week = ${week}`)[0];
       if (had && (had.n || had.c || had.status !== 'draft')) continue; // never touch a real plan; an empty draft counts as unused
@@ -200,7 +200,7 @@ async function makeExamples(q, admin) {
           const cu = choices[(di * 3 + k + pi) % choices.length], goals = pick([['reorder'], ['collect'], ['reorder', 'slab'], ['products'], ['reorder', 'collect'], ['winback'], ['first']], di + k + pi);
           const expOrder = goals.length === 1 && goals[0] === 'collect' ? 0 : round(cu.avgOrder || 3000 + ((di * 7 + k * 5 + pi * 3) % 12) * 1500), expCollect = goals.includes('collect') ? round(cu.overdue || 2000 + ((di + k) % 5) * 1000) : 0;
           let res = null;
-          if (past && day <= T) { const r = (di + k + pi) % 6, st = r === 1 ? 'missed' : r === 4 ? 'moved' : 'done'; res = st === 'done' ? [st, round(expOrder * (0.6 + ((di + k) % 5) * 0.15)), expCollect ? round(expCollect * (0.5 + ((di + k) % 3) * 0.25)) : 0, pick(EX.res.done, di + k)] : [st, 0, 0, pick(EX.res[st], di + k)]; }
+          if (past && day <= T) { const r = (di * 2 + k * 3 + pi + 1) % 7, st = r === 1 ? 'missed' : r === 4 ? 'moved' : 'done'; res = st === 'done' ? [st, round(expOrder * (0.6 + ((di + k) % 5) * 0.15)), expCollect ? round(expCollect * (0.5 + ((di + k) % 3) * 0.25)) : 0, pick(EX.res.done, di + k)] : [st, 0, 0, pick(EX.res[st], di + k)]; }
           const joint = !past && di === 2 && k === 0 && p.role === 'salesperson' && mgr.get(p.id) ? mgr.get(p.id) : null;
           const changedByMgr = (story === 'reapproved' || past) && di === 1 && k === 1;
           const v = (await q`INSERT INTO wp_visits (week_id, user_id, day, partner_id, partner, city, zone, cls, objective, exp_order, exp_collect, products, note, joint_id, created_by, updated_by, created_at, updated_at, res_status, res_order, res_cash, res_note, res_by, res_at)
@@ -282,6 +282,25 @@ export async function weekplanApi(req, res) {
       const cm = ws.length ? await q`SELECT week_id, COUNT(*)::int AS n FROM wp_comments WHERE week_id = ANY(${ws.map((w) => w.id)}) GROUP BY week_id` : [];
       const A = new Map(agg.map((a) => [String(a.week_id), a])), C = new Map(cm.map((c) => [String(c.week_id), c.n]));
       return res.json({ due: dueOf(week), rows: vis.map((p) => { const w = ws.find((x) => x.user_id === p.id), a = (w && A.get(String(w.id))) || {}; return { user: p.id, name: p.username, role: p.role, example: !!(w && w.example), status: w ? w.status : 'none', submittedAt: w ? Number(w.submitted_at) || 0 : 0, visits: a.n || 0, customers: a.custs || 0, zones: a.zones || 0, expOrder: Math.round(a.ord || 0), expCollect: Math.round(a.cash || 0), joint: a.joint || 0, comments: (w && C.get(String(w.id))) || 0 }; }) });
+    }
+    if (what === 'analysis') { // plan against what happened, over several weeks, for everyone this person may see
+      const n = Math.min(26, Math.max(1, Number(req.query.weeks) || 8)), to = addD(weekOf(today()), 7), from = addD(weekOf(today()), -7 * (n - 1)); // plus next week, for plans sent and approvals
+      const vis = await visible(q, u), ids = vis.map((x) => x.id);
+      if (!ids.length) return res.json({ from, to, people: [], weeks: [], visits: [], comments: [], backs: [] });
+      const ws = await q`SELECT id, user_id, week, status, submitted_at, decided_by, decided_at, example FROM wp_weeks WHERE user_id = ANY(${ids}) AND week >= ${from} AND week <= ${to}`;
+      const wid = ws.map((w) => w.id);
+      const vs = wid.length ? await q`SELECT id, week_id, user_id, day, partner, zone, city, objective, exp_order, exp_collect, res_status, res_order, res_cash, res_note, joint_id FROM wp_visits WHERE week_id = ANY(${wid})` : [];
+      const cs = wid.length ? await q`SELECT week_id, visit_id, user_id, at, day FROM wp_comments WHERE week_id = ANY(${wid})` : [];
+      const bs = wid.length ? await q`SELECT week_id, user_id, at FROM wp_log WHERE week_id = ANY(${wid}) AND text LIKE ${'%sent the plan back%'}` : [];
+      const names = Object.fromEntries((await people(q)).map((x) => [x.id, x.username]));
+      return res.json({
+        from, to, today: today(), names,
+        people: vis.map((x) => ({ id: x.id, name: x.username, role: x.role })),
+        weeks: ws.map((w) => ({ id: Number(w.id), user: w.user_id, week: ymd(w.week), status: w.status, sub: Number(w.submitted_at) || 0, due: dueOf(ymd(w.week)), by: w.decided_by || '', at: Number(w.decided_at) || 0, ex: !!w.example })),
+        visits: vs.map((v) => [Number(v.week_id), ymd(v.day), v.partner, v.zone || v.city || '', v.objective, Number(v.exp_order) || 0, Number(v.exp_collect) || 0, v.res_status || '', Number(v.res_order) || 0, Number(v.res_cash) || 0, v.res_note || '', v.joint_id || '']),
+        comments: cs.map((c) => [Number(c.week_id), c.visit_id ? 1 : 0, c.user_id, Number(c.at), c.day ? 1 : 0]),
+        backs: bs.map((b) => [Number(b.week_id), b.user_id, Number(b.at)]),
+      });
     }
     if (what === 'cust') {
       const owner = String(req.query.user || u.id), r = await rights(q, u, owner); if (!r.see) throw new HttpError(403, 'You cannot see this plan.');
