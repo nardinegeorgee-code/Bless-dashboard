@@ -9,7 +9,9 @@ const OBJM = Object.fromEntries(OBJ.map(([k, l, c]) => [k, { l, c }]));
 const goalsOf = (o) => (Array.isArray(o) ? o : String(o || '').split(',')).filter((k) => OBJM[k]);
 const goalCls = (c) => (c === 'red' ? 'bad' : c === 'green' ? 'ok' : c === 'orange' ? 'warn' : 'info');
 const goalTags = (o) => (goalsOf(o).length ? goalsOf(o) : ['other']).map((k) => `<span class="kp-tag ${goalCls(OBJM[k].c)}" lang="ar" dir="rtl">${e(OBJM[k].l)}</span>`).join(' ');
-const STATUS = { none: ['Not started', ''], draft: ['Draft', ''], submitted: ['Waiting for approval', 'warn'], changes: ['Sent back for changes', 'bad'], approved: ['Approved', 'ok'] };
+const STATUS = { none: ['Not started · لم تبدأ', ''], draft: ['Draft · مسودة', ''], submitted: ['Waiting for approval · في انتظار الاعتماد', 'warn'], changes: ['Sent back for changes · مطلوب تعديل', 'bad'], approved: ['Approved · معتمدة', 'ok'] };
+/** A heading in English and Arabic. */
+const bi = (en, ar) => `${e(en)} · <span class="wp-ar" lang="ar" dir="rtl">${e(ar)}</span>`;
 const W = { me: null, err: '', week: '', who: '', view: 'person', group: 'day', data: null, actual: null, team: null, cust: null, found: null, form: null, cq: '', carea: '', far: null, open: new Set(), back: false, busy: false, settings: false };
 
 /* ---------- small helpers ---------- */
@@ -73,8 +75,8 @@ function teamView() {
   const t = W.team || { rows: [] }; if (t.err) return `<p class="rv-warn">${e(t.err)}</p>`;
   const rows = t.rows, wait = rows.filter((r) => r.status === 'submitted').length, done = rows.filter((r) => ['submitted', 'approved'].includes(r.status)).length;
   const late = (r) => !['submitted', 'approved'].includes(r.status) && Date.now() > t.due;
-  return `<div class="rv-tiles sm">${tile('Plans in', `${done} / ${rows.length}`, 'submitted or approved')}${tile('Waiting for you', wait, 'to approve or send back', wait ? 'kp-tw' : '')}${tile('Visits planned', sum(rows, (r) => r.visits), sum(rows, (r) => r.customers) + ' customers')}${tile('Orders expected', M(sum(rows, (r) => r.expOrder)), 'EGP before VAT')}${tile('Cash expected', M(sum(rows, (r) => r.expCollect)), 'EGP')}</div>
-  <section class="panel rv-card"><div class="rv-ch"><h2>Everyone's plan for this week</h2></div><p class="kp-intro">Plans are due on <b>${e(when(t.due - 60000))}</b>. Click a person to open their week, comment, change visits, or approve.</p>
+  return `<div class="rv-tiles sm">${tile('Plans in · الخطط المستلمة', `${done} / ${rows.length}`, 'submitted or approved')}${tile('Waiting for you · في انتظارك', wait, 'to approve or send back', wait ? 'kp-tw' : '')}${tile('Visits planned · الزيارات المخططة', sum(rows, (r) => r.visits), sum(rows, (r) => r.customers) + ' customers')}${tile('Orders expected · الطلبيات المتوقعة', M(sum(rows, (r) => r.expOrder)), 'EGP before VAT')}${tile('Cash expected · التحصيل المتوقع', M(sum(rows, (r) => r.expCollect)), 'EGP')}</div>
+  <section class="panel rv-card"><div class="rv-ch"><h2>${bi("Everyone's plan for this week", 'خطط الفريق لهذا الأسبوع')}</h2></div><p class="kp-intro">Plans are due on <b>${e(when(t.due - 60000))}</b>. Click a person to open their week, comment, change visits, or approve.</p>
   <div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Person</th><th>Plan</th><th class="num">Visits</th><th class="num">Customers</th><th class="num">Areas</th><th class="num">Orders expected</th><th class="num">Cash expected</th><th class="num">You join</th><th class="num">Comments</th></tr></thead><tbody>
   ${rows.map((r) => `<tr class="kp-row" data-wp="person" data-v="${e(r.user)}"><td><b>${e(r.name)}</b><div class="muted kp-s">${r.role === 'district_manager' ? 'District manager' : 'Salesperson'}</div></td><td>${tag(STATUS[r.status][0], STATUS[r.status][1])}${late(r) ? ' ' + tag('Late', 'bad') : ''}${r.submittedAt ? `<div class="muted kp-s">sent ${e(when(r.submittedAt))}</div>` : ''}</td><td class="num">${r.visits}</td><td class="num">${r.customers}</td><td class="num">${r.zones}</td><td class="num">${M(r.expOrder)}</td><td class="num">${M(r.expCollect)}</td><td class="num">${r.joint || '–'}</td><td class="num">${r.comments || '–'}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">Nobody to show yet. The Super Admin decides which salespeople each district manager looks after (Settings).</td></tr>'}
   </tbody></table></div></section>`;
@@ -89,8 +91,8 @@ function statusBar(d) {
   if (w.status === 'submitted') text = `Sent ${e(when(w.submittedAt))}${w.submittedAt > w.due ? ' · <b class="kp-bad">after the deadline</b>' : ''} · waiting for approval`;
   if (w.status === 'changes') text = `${e(nameOf(w.decidedBy))} sent it back${last ? ': “' + e(last.body) + '”' : ''}`;
   if (w.status === 'approved') text = `Approved by ${e(nameOf(w.decidedBy))} on ${e(when(w.decidedAt))}`;
-  if (d.can.own && ['draft', 'none', 'changes'].includes(w.status)) btn += `<button class="btn" data-wp="submit" ${d.visits.length ? '' : 'disabled'}>${w.status === 'changes' ? 'Send again' : 'Submit for approval'}</button>`;
-  if (d.can.manage && w.status === 'submitted') btn += `<button class="btn" data-wp="approve">Approve</button><button class="btn ghost" data-wp="backopen">Send back</button>`;
+  if (d.can.own && ['draft', 'none', 'changes'].includes(w.status)) btn += `<button class="btn" data-wp="submit" ${d.visits.length ? '' : 'disabled'}>${w.status === 'changes' ? bi('Send again', 'إرسال مرة أخرى') : bi('Submit for approval', 'إرسال للاعتماد')}</button>`;
+  if (d.can.manage && w.status === 'submitted') btn += `<button class="btn" data-wp="approve">${bi('Approve', 'اعتماد')}</button><button class="btn ghost" data-wp="backopen">${bi('Send back', 'إرجاع للتعديل')}</button>`;
   if (d.can.manage && w.status === 'changes') btn += `<button class="btn ghost" data-wp="approve">Approve as it is</button>`;
   if (d.can.manage && w.status === 'approved') btn += `<button class="btn ghost sm" data-wp="reopen">Unlock</button>`;
   const back = W.back ? `<div class="wp-back"><textarea class="input" rows="2" data-wpi="back" placeholder="What should change? (they see this)"></textarea><div><button class="btn" data-wp="sendback">Send back</button> <button class="btn ghost" data-wp="backclose">Cancel</button></div></div>` : '';
@@ -108,9 +110,9 @@ function visitCard(v, d, ro) {
   const cm = d.comments.filter((c) => c.visit === v.id), open = W.open.has(v.id);
   const edited = v.updatedBy && v.updatedBy !== v.user ? `<span class="kp-tag info">Changed by ${e(nameOf(v.updatedBy))}</span>` : '';
   const acts = ro ? '' : `<div class="wp-acts">${d.can.edit ? `<button class="btn sm ghost" data-wp="edit" data-v="${v.id}">Edit</button><select class="input sm" data-wpc="move" data-v="${v.id}" aria-label="Move to another day">${days(W.week).map((x) => `<option value="${x}" ${x === v.day ? 'selected' : ''}>${e(fD(x))}</option>`).join('')}</select><button class="btn sm ghost" data-wp="del" data-v="${v.id}">Delete</button>` : ''}${d.can.manage && W.me.me.role !== 'ceo' ? `<button class="btn sm ${v.joint === W.me.me.id ? '' : 'ghost'}" data-wp="join" data-v="${v.id}">${v.joint === W.me.me.id ? '✓ I\'ll join' : 'Join this visit'}</button>` : ''}<button class="btn sm ghost" data-wp="cm" data-v="${v.id}">💬 ${cm.length || ''}</button></div>`;
-  return `<div class="wp-v"><div class="wp-vh"><div><b>${e(v.partner)}</b><div class="muted kp-s">${[v.cls ? 'Class ' + v.cls : '', v.zone, v.city].filter(Boolean).map(e).join(' · ')}${ro ? ' · ' + e(fD(v.day)) : ''}</div></div><div class="wp-exp"><span>Order <b>${M(v.expOrder)}</b></span><span>Cash <b>${M(v.expCollect)}</b></span></div></div>
+  return `<div class="wp-v"><div class="wp-vh"><div><b>${e(v.partner)}</b><div class="muted kp-s">${[v.cls ? 'Class ' + v.cls : '', v.zone, v.city].filter(Boolean).map(e).join(' · ')}${ro ? ' · ' + e(fD(v.day)) : ''}</div></div><div class="wp-exp"><span>${bi('Order', 'الطلبية')} <b>${M(v.expOrder)}</b></span><span>${bi('Cash', 'التحصيل')} <b>${M(v.expCollect)}</b></span></div></div>
     <div>${goalTags(v.objective)}${v.joint ? ' ' + tag(v.joint === W.me.me.id ? 'You will join' : 'With ' + nameOf(v.joint), 'ok') : ''} ${edited}</div>
-    ${v.products ? `<div class="wp-line"><span>Push</span>${e(v.products)}</div>` : ''}${v.note ? `<div class="wp-line"><span>Note</span>${e(v.note)}</div>` : ''}${actualOf(v)}${acts}
+    ${v.products ? `<div class="wp-line"><span>${bi('Push', 'منتجات')}</span>${e(v.products)}</div>` : ''}${v.note ? `<div class="wp-line"><span>${bi('Note', 'ملاحظة')}</span>${e(v.note)}</div>` : ''}${actualOf(v)}${acts}
     ${open ? `<div class="wp-cm">${cm.map((c) => `<div class="wp-c"><b>${e(nameOf(c.user))}</b> <span class="muted kp-s">${e(when(c.at))}</span><div>${e(c.body)}</div></div>`).join('')}${d.can.comment ? `<div class="wp-cadd"><input class="input" data-wpi="c${v.id}" placeholder="Comment on this visit"><button class="btn sm" data-wp="say" data-v="${v.id}">Send</button></div>` : ''}</div>` : ''}</div>`;
 }
 function groups(d) {
@@ -123,8 +125,8 @@ function personView() {
   const d = W.data; if (!d) return '<div class="empty"><b>Loading…</b></div>'; if (d.err) return `<p class="rv-warn">${e(d.err)}</p>`;
   const vs = d.visits, a = W.actual, today = W.me.today || cairoToday();
   const done = a && a.linked ? vs.filter((v) => a.visits.some((x) => x.partner === v.partnerId)).length : null, due = vs.filter((v) => v.day < today).length;
-  const tiles = `<div class="rv-tiles sm">${tile('Visits', vs.length, new Set(vs.map((v) => v.partner)).size + ' customers')}${tile('Areas', new Set(vs.map((v) => v.zone || v.city).filter(Boolean)).size, 'zones or cities')}${tile('Orders expected', M(sum(vs, (v) => v.expOrder)), 'EGP before VAT')}${tile('Cash expected', M(sum(vs, (v) => v.expCollect)), 'EGP')}${done !== null && due ? tile('Done as planned', `${done} / ${vs.length}`, a.unplanned ? a.unplanned + ' visits not in the plan' : 'from Odoo visits') : ''}</div>`;
-  const add = d.can.edit ? `<button class="btn" data-wp="add">+ Add a visit</button>` : '';
+  const tiles = `<div class="rv-tiles sm">${tile('Visits · الزيارات', vs.length, new Set(vs.map((v) => v.partner)).size + ' customers')}${tile('Areas · المناطق', new Set(vs.map((v) => v.zone || v.city).filter(Boolean)).size, 'zones or cities')}${tile('Orders expected · الطلبيات المتوقعة', M(sum(vs, (v) => v.expOrder)), 'EGP before VAT')}${tile('Cash expected · التحصيل المتوقع', M(sum(vs, (v) => v.expCollect)), 'EGP')}${done !== null && due ? tile('Done as planned · تم حسب الخطة', `${done} / ${vs.length}`, a.unplanned ? a.unplanned + ' visits not in the plan' : 'from Odoo visits') : ''}</div>`;
+  const add = d.can.edit ? `<button class="btn" data-wp="add">+ ${bi('Add a visit', 'إضافة زيارة')}</button>` : '';
   const grp = groups(d).map(([k, list]) => {
     const head = W.group === 'day' ? fD(k, { weekday: 'long', day: 'numeric', month: 'short' }) : k;
     const jt = W.group === 'day' ? d.joint.filter((j) => j.day === k) : [];
@@ -133,8 +135,8 @@ function personView() {
       ${list.map((v) => visitCard(v, d)).join('')}${jt.map((j) => `<div class="wp-v wp-joint"><b>Joining ${e(nameOf(j.owner))}</b> at ${e(j.partner)} <span class="muted kp-s">${[j.zone, j.city].filter(Boolean).map(e).join(' · ')}</span></div>`).join('')}${!list.length && !jt.length ? '<p class="muted kp-s">No visits.</p>' : ''}</div>`;
   }).join('');
   const wc = d.comments.filter((c) => !c.visit);
-  return `${statusBar(d)}${tiles}${W.form ? formHTML() : ''}<div class="kp-bar">${add}<span class="muted">Show by:</span>${seg('group', W.group, [['day', 'Day'], ['area', 'Area'], ['cust', 'Customer']])}</div>${grp}
-  <section class="panel rv-card"><div class="rv-ch"><h2>Comments on the week</h2></div>${wc.map((c) => `<div class="wp-c"><b>${e(nameOf(c.user))}</b> <span class="muted kp-s">${e(when(c.at))}</span><div>${e(c.body)}</div></div>`).join('') || '<p class="muted">No comments yet.</p>'}
+  return `${statusBar(d)}${tiles}${W.form ? formHTML() : ''}<div class="kp-bar">${add}<span class="muted">${bi('Show by', 'عرض حسب')}:</span>${seg('group', W.group, [['day', 'Day · اليوم'], ['area', 'Area · المنطقة'], ['cust', 'Customer · العميل']])}</div>${grp}
+  <section class="panel rv-card"><div class="rv-ch"><h2>${bi('Comments on the week', 'تعليقات على الأسبوع')}</h2></div>${wc.map((c) => `<div class="wp-c"><b>${e(nameOf(c.user))}</b> <span class="muted kp-s">${e(when(c.at))}</span><div>${e(c.body)}</div></div>`).join('') || '<p class="muted">No comments yet.</p>'}
   ${d.can.comment ? `<div class="wp-cadd"><input class="input" data-wpi="cw" placeholder="Comment on the whole week"><button class="btn sm" data-wp="say" data-v="0">Send</button></div>` : ''}
   ${d.log.length ? `<details class="kp-howbox"><summary>Changes after submitting (${d.log.length})</summary>${d.log.map((l) => `<div class="wp-c"><span class="muted kp-s">${e(when(l.at))}</span> ${e(l.text)}</div>`).join('')}</details>` : ''}</section>`;
 }
@@ -160,14 +162,15 @@ function custList() {
 function formHTML() {
   const f = W.form, c = W.cust, areas = c && c.list ? [...new Map(c.list.map((x) => [x.zone || x.city, 1])).keys()].filter(Boolean).slice(0, 14) : [];
   const chosen = f.customer ? `<div class="wp-chosen"><b>${e(f.customer.name)}</b><span class="muted kp-s">${[f.customer.cls ? 'Class ' + f.customer.cls : '', f.customer.zone, f.customer.city].filter(Boolean).map(e).join(' · ')}</span>${f.id ? '' : '<button type="button" class="btn sm ghost" data-wp="unpick">Change</button>'}</div>` : `<input class="input" data-wpi="cq" placeholder="Search a customer, area or city" value="${e(W.cq)}">${areas.length ? `<div class="wp-areas">${seg('carea', W.carea, [['', 'All areas'], ...areas.map((a) => [a, a])])}</div>` : ''}<div id="wp-clist" class="wp-clist">${custList()}</div>`;
-  return `<section class="panel rv-card wp-form"><div class="rv-ch"><h2>${f.id ? 'Edit the visit' : 'Add a visit'}</h2></div>
-    <label class="wp-l">Day</label>${seg('fday', f.day, days(W.week).map((dd) => [dd, fD(dd)]))}
-    <label class="wp-l">Customer</label>${chosen}
-    <label class="wp-l">Goals of the visit <span class="muted kp-s">(pick one or more) · <span lang="ar" dir="rtl">أهداف الزيارة</span></span></label><div class="seg wp-goals" role="group">${OBJ.map(([k, l]) => `<button type="button" class="${f.objective.includes(k) ? 'on' : ''}" data-wp="fobj" data-v="${k}" aria-pressed="${f.objective.includes(k)}" lang="ar" dir="rtl">${f.objective.includes(k) ? '✓ ' : ''}${e(l)}</button>`).join('')}</div>
-    <div class="wp-two"><div><label class="wp-l">Order you expect (EGP, before VAT)</label><input class="input" type="number" min="0" step="100" data-wpi="expOrder" value="${f.expOrder || ''}" placeholder="0"></div><div><label class="wp-l">Cash you expect to collect (EGP)</label><input class="input" type="number" min="0" step="100" data-wpi="expCollect" value="${f.expCollect || ''}" placeholder="0"></div></div>
-    <label class="wp-l">Products to push</label><input class="input" data-wpi="products" value="${e(f.products || '')}" placeholder="e.g. Argan leave-in 450, Shea 300 offer">
-    <label class="wp-l">Note</label><textarea class="input" rows="2" data-wpi="note" placeholder="Anything the manager should know">${e(f.note || '')}</textarea>
-    <p class="wp-btns"><button class="btn" data-wp="save" ${f.customer && f.objective.length ? '' : 'disabled'}>${f.id ? 'Save changes' : 'Add to the plan'}</button> <button class="btn ghost" data-wp="cancel">Cancel</button></p></section>`;
+  return `<section class="panel rv-card wp-form"><div class="rv-ch"><h2>${f.id ? bi('Edit the visit', 'تعديل الزيارة') : bi('Add a visit', 'إضافة زيارة')}</h2></div>
+    <label class="wp-l">${bi('Day', 'اليوم')}</label>${seg('fday', f.day, days(W.week).map((dd) => [dd, fD(dd)]))}
+    <label class="wp-l">${bi('Customer', 'العميل')}</label>${chosen}
+    <label class="wp-l">${bi('Area', 'المنطقة')} <span class="muted kp-s">(${bi('filled from Odoo', 'من أودو')})</span></label><input class="input" data-wpi="area" value="${e(f.area || '')}" placeholder="${f.customer ? 'No area in Odoo: type it' : 'Fills in when you pick a customer'}">
+    <label class="wp-l">${bi('Goals of the visit', 'أهداف الزيارة')} <span class="muted kp-s">(${bi('pick one or more', 'اختر هدف أو أكثر')})</span></label><div class="seg wp-goals" role="group">${OBJ.map(([k, l]) => `<button type="button" class="${f.objective.includes(k) ? 'on' : ''}" data-wp="fobj" data-v="${k}" aria-pressed="${f.objective.includes(k)}" lang="ar" dir="rtl">${f.objective.includes(k) ? '✓ ' : ''}${e(l)}</button>`).join('')}</div>
+    <div class="wp-two"><div><label class="wp-l">${bi('Order you expect (EGP, before VAT)', 'الطلبية المتوقعة (جنيه قبل الضريبة)')}</label><input class="input" type="number" min="0" step="100" data-wpi="expOrder" value="${f.expOrder || ''}" placeholder="0"></div><div><label class="wp-l">${bi('Cash you expect to collect (EGP)', 'التحصيل المتوقع (جنيه)')}</label><input class="input" type="number" min="0" step="100" data-wpi="expCollect" value="${f.expCollect || ''}" placeholder="0"></div></div>
+    <label class="wp-l">${bi('Products to push', 'منتجات للتركيز عليها')}</label><input class="input" data-wpi="products" value="${e(f.products || '')}" placeholder="e.g. Argan leave-in 450, Shea 300 offer">
+    <label class="wp-l">${bi('Note', 'ملاحظات')}</label><textarea class="input" rows="2" data-wpi="note" placeholder="Anything the manager should know">${e(f.note || '')}</textarea>
+    <p class="wp-btns"><button class="btn" data-wp="save" ${f.customer && f.objective.length ? '' : 'disabled'}>${f.id ? bi('Save changes', 'حفظ التعديل') : bi('Add to the plan', 'إضافة للخطة')}</button> <button class="btn ghost" data-wp="cancel">${bi('Cancel', 'إلغاء')}</button></p></section>`;
 }
 function drawForm() { const el = document.getElementById('wp-clist'); if (el) el.innerHTML = custList(); else draw(); }
 
@@ -175,9 +178,9 @@ function drawForm() { const el = document.getElementById('wp-clist'); if (el) el
 function settingsView() {
   const m = W.me; if (!m.admin) return '';
   const names = m.odooNames || [];
-  return `<section class="panel rv-card"><div class="rv-ch"><h2>Who manages whom</h2></div><p class="kp-intro">Tick the salespeople each district manager looks after. A district manager sees, comments on, edits and approves only their own salespeople. Make someone a district manager on the Users page (role "District Manager").</p>
+  return `<section class="panel rv-card"><div class="rv-ch"><h2>${bi('Who manages whom', 'مين بيتابع مين')}</h2></div><p class="kp-intro">Tick the salespeople each district manager looks after. A district manager sees, comments on, edits and approves only their own salespeople. Make someone a district manager on the Users page (role "District Manager").</p>
     ${m.managers.length ? m.managers.map((g) => `<div class="wp-mgr"><b>${e(g.name)}</b><div class="wp-ticks">${m.reps.map((r) => `<label><input type="checkbox" data-wpm="${e(g.id)}" value="${e(r.id)}" ${g.reps.includes(r.id) ? 'checked' : ''}> ${e(r.name)}</label>`).join('') || '<span class="muted">No salespeople yet.</span>'}</div><button class="btn sm" data-wp="assign" data-v="${e(g.id)}">Save</button></div>`).join('') : '<p class="muted">No district managers yet.</p>'}</section>
-  <section class="panel rv-card"><div class="rv-ch"><h2>Their name in Odoo</h2></div><p class="kp-intro">Link each person to their salesperson name in Odoo, so their customer list fills itself and the plan is compared with what really happened. (The same link as on the Live map.)</p>
+  <section class="panel rv-card"><div class="rv-ch"><h2>${bi('Their name in Odoo', 'الاسم على أودو')}</h2></div><p class="kp-intro">Link each person to their salesperson name in Odoo, so their customer list fills itself and the plan is compared with what really happened. (The same link as on the Live map.)</p>
     <datalist id="wp-odoo">${names.map((n) => `<option value="${e(n)}">`).join('')}</datalist>
     <div class="tablewrap"><table class="dt kp-t"><tbody>${m.people.map((p) => `<tr><td><b>${e(p.name)}</b><div class="muted kp-s">${p.role === 'district_manager' ? 'District manager' : 'Salesperson'}</div></td><td><input class="input" list="wp-odoo" data-wpl="${e(p.id)}" value="${e(p.odoo)}" placeholder="Odoo name"></td><td><button class="btn sm" data-wp="link" data-v="${e(p.id)}">Save</button></td></tr>`).join('')}</tbody></table></div></section>`;
 }
@@ -190,7 +193,7 @@ function page() {
   const tabs = m.canManage || m.me.role === 'ceo' ? seg('who', W.settings ? 'settings' : W.view === 'team' ? 'team' : W.who, [['team', 'Team'], ...(self ? [[self.id, 'My plan']] : []), ...people.map((p) => [p.id, p.name]), ...(m.admin ? [['settings', 'Settings']] : [])]) : '';
   const body = W.settings ? settingsView() : W.view === 'team' ? teamView() : personView();
   const title = W.settings ? 'Settings' : W.view === 'team' ? 'Team' : W.who === m.me.id ? 'My plan' : nameOf(W.who) + '’s plan';
-  return `<div class="rvw wpw"><div class="head"><div><h1>Weekly plan</h1><p>${m.canManage ? 'Plan your own visits, then check and approve your salespeople\'s weeks.' : 'Plan next week\'s visits by Thursday night: who you will visit, the order and the cash you expect.'}</p></div></div>
+  return `<div class="rvw wpw"><div class="head"><div><h1>${bi('Weekly plan', 'الخطة الأسبوعية')}</h1><p>${m.canManage ? 'Plan your own visits, then check and approve your salespeople\'s weeks.' : 'Plan next week\'s visits by Thursday night: who you will visit, the order and the cash you expect.'}</p></div></div>
     ${tabs ? `<div class="kp-bar wp-who">${tabs}</div>` : ''}
     ${W.settings ? '' : `<div class="kp-bar wp-wk"><button class="btn sm ghost" data-wp="wk" data-v="${addD(W.week, -7)}">←</button><b>${e(wkLabel)}</b><button class="btn sm ghost" data-wp="wk" data-v="${addD(W.week, 7)}">→</button>${W.week === cur ? tag('This week', 'info') : W.week === addD(cur, 7) ? tag('Next week', 'info') : ''}<span class="muted kp-s">${e(title)}</span></div>`}
     ${body}</div>`;
@@ -207,14 +210,14 @@ document.addEventListener('click', (ev) => {
   if (a === 'wk') { W.week = v; W.form = null; run(reload); return; }
   if (a === 'group') { W.group = v; draw(); return; }
   if (a === 'add') { W.form = { day: v || days(W.week).find((x) => x >= (W.me.today || '')) || days(W.week)[0], objective: ['reorder'], customer: null }; W.cq = ''; W.carea = ''; W.found = null; draw(); loadCust(); document.querySelector('.wp-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-  if (a === 'edit') { const x = d.visits.find((y) => y.id === +v); if (!x) return; W.form = { id: x.id, day: x.day, objective: goalsOf(x.objective), customer: { id: x.partnerId, name: x.partner, city: x.city, zone: x.zone, cls: x.cls }, expOrder: x.expOrder, expCollect: x.expCollect, products: x.products, note: x.note }; draw(); document.querySelector('.wp-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (a === 'edit') { const x = d.visits.find((y) => y.id === +v); if (!x) return; W.form = { id: x.id, day: x.day, objective: goalsOf(x.objective), customer: { id: x.partnerId, name: x.partner, city: x.city, zone: x.zone, cls: x.cls }, area: x.zone || x.city || '', expOrder: x.expOrder, expCollect: x.expCollect, products: x.products, note: x.note }; draw(); document.querySelector('.wp-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (a === 'fday') { W.form.day = v; draw(); return; }
   if (a === 'fobj') { const g = W.form.objective; W.form.objective = g.includes(v) ? g.filter((k) => k !== v) : [...g, v]; draw(); return; }
   if (a === 'carea') { W.carea = v; draw(); return; }
-  if (a === 'pick') { const x = [...((W.cust && W.cust.list) || []), ...((W.found && W.found.list) || [])].find((y) => String(y.id) === v); if (!x) return; W.form.customer = x; if (!W.form.expOrder && x.avgOrder) W.form.expOrder = x.avgOrder; if (!W.form.expCollect && x.overdue) { W.form.expCollect = x.overdue; if (!W.form.objective.includes('collect')) W.form.objective = [...W.form.objective, 'collect']; } draw(); return; }
-  if (a === 'unpick') { W.form.customer = null; draw(); return; }
+  if (a === 'pick') { const x = [...((W.cust && W.cust.list) || []), ...((W.found && W.found.list) || [])].find((y) => String(y.id) === v); if (!x) return; W.form.customer = x; W.form.area = x.zone || x.city || ''; if (!W.form.expOrder && x.avgOrder) W.form.expOrder = x.avgOrder; if (!W.form.expCollect && x.overdue) { W.form.expCollect = x.overdue; if (!W.form.objective.includes('collect')) W.form.objective = [...W.form.objective, 'collect']; } draw(); return; }
+  if (a === 'unpick') { W.form.customer = null; W.form.area = ''; draw(); return; }
   if (a === 'cancel') { W.form = null; draw(); return; }
-  if (a === 'save') { const f = W.form; run(async () => { if (f.id) await post({ action: 'update', id: f.id, day: f.day, objective: f.objective, expOrder: f.expOrder, expCollect: f.expCollect, products: f.products, note: f.note }); else await post({ action: 'add', user: W.who, week: W.week, day: f.day, customer: f.customer, objective: f.objective, expOrder: f.expOrder, expCollect: f.expCollect, products: f.products, note: f.note }); W.form = null; H.toast(f.id ? 'Visit saved' : 'Visit added'); await reload(); }); return; }
+  if (a === 'save') { const f = W.form; run(async () => { if (f.id) await post({ action: 'update', id: f.id, area: f.area, day: f.day, objective: f.objective, expOrder: f.expOrder, expCollect: f.expCollect, products: f.products, note: f.note }); else await post({ action: 'add', user: W.who, week: W.week, day: f.day, customer: f.customer, area: f.area, objective: f.objective, expOrder: f.expOrder, expCollect: f.expCollect, products: f.products, note: f.note }); W.form = null; H.toast(f.id ? 'Visit saved' : 'Visit added'); await reload(); }); return; }
   if (a === 'del') { if (!confirm('Delete this visit from the plan?')) return; run(async () => { await post({ action: 'delete', id: +v }); await reload(); }); return; }
   if (a === 'join') { const x = d.visits.find((y) => y.id === +v); run(async () => { await post({ action: 'join', id: +v, on: !(x && x.joint === W.me.me.id) }); await reload(); }); return; }
   if (a === 'cm') { if (W.open.has(+v)) W.open.delete(+v); else W.open.add(+v); draw(); return; }
@@ -234,7 +237,7 @@ document.addEventListener('input', (ev) => {
   const k = t.dataset.wpi;
   if (k === 'cq') { W.cq = t.value; clearTimeout(ct); ct = setTimeout(() => { drawForm(); findCust(W.cq); }, 350); return; }
   if (W.form && ['expOrder', 'expCollect'].includes(k)) W.form[k] = Math.max(0, Math.round(Number(t.value) || 0));
-  if (W.form && ['products', 'note'].includes(k)) W.form[k] = t.value;
+  if (W.form && ['products', 'note', 'area'].includes(k)) W.form[k] = t.value;
 });
 document.addEventListener('change', (ev) => {
   const t = ev.target; if (!t || !t.dataset || t.dataset.wpc !== 'move' || H.route() !== 'wplan') return;
