@@ -52,6 +52,7 @@ function ensure() {
       await q`ALTER TABLE wp_visits ADD COLUMN IF NOT EXISTS res_by TEXT`;
       await q`ALTER TABLE wp_visits ADD COLUMN IF NOT EXISTS res_at BIGINT`;
       await q`ALTER TABLE wp_comments ADD COLUMN IF NOT EXISTS day DATE`;
+      await q`ALTER TABLE wp_weeks ADD COLUMN IF NOT EXISTS example BOOLEAN NOT NULL DEFAULT false`;
       await q`CREATE TABLE IF NOT EXISTS wp_managers (manager_id TEXT NOT NULL, rep_id TEXT NOT NULL, PRIMARY KEY (manager_id, rep_id))`;
       await q`CREATE TABLE IF NOT EXISTS track_links (user_id TEXT PRIMARY KEY, odoo_name TEXT NOT NULL DEFAULT '', consent_at BIGINT)`;
     })();
@@ -92,7 +93,7 @@ const wDay = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { wee
 /** A DATE column as YYYY-MM-DD, whether the driver gives text or a Date made at local midnight. */
 const ymd = (d) => (d instanceof Date ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : String(d || '').slice(0, 10));
 const mapVisit = (v) => ({ id: Number(v.id), weekId: Number(v.week_id), user: v.user_id, day: ymd(v.day), partnerId: v.partner_id, partner: v.partner, city: v.city, zone: v.zone, cls: v.cls, objective: v.objective, expOrder: Number(v.exp_order) || 0, expCollect: Number(v.exp_collect) || 0, products: v.products, note: v.note, joint: v.joint_id || '', result: v.res_status ? { status: v.res_status, order: Number(v.res_order) || 0, cash: Number(v.res_cash) || 0, note: v.res_note || '', by: v.res_by || '', at: Number(v.res_at) || 0 } : null, createdBy: v.created_by, updatedBy: v.updated_by, updatedAt: Number(v.updated_at) || 0 });
-const mapWeek = (w, ownerId, week) => (w ? { id: Number(w.id), user: w.user_id, week, status: w.status, submittedAt: Number(w.submitted_at) || 0, decidedBy: w.decided_by || '', decidedAt: Number(w.decided_at) || 0, due: dueOf(week) } : { id: 0, user: ownerId, week, status: 'draft', submittedAt: 0, due: dueOf(week) });
+const mapWeek = (w, ownerId, week) => (w ? { id: Number(w.id), user: w.user_id, week, example: !!w.example, status: w.status, submittedAt: Number(w.submitted_at) || 0, decidedBy: w.decided_by || '', decidedAt: Number(w.decided_at) || 0, due: dueOf(week) } : { id: 0, user: ownerId, week, status: 'draft', submittedAt: 0, due: dueOf(week) });
 
 /* ---------- Odoo: customers and what really happened ---------- */
 const custCache = new Map();
@@ -138,6 +139,59 @@ async function actualOf(cfg, odooName, week, visits) {
   return { linked: !!uid, visits: visitsDone, ordered, unplanned: visitsDone.filter((v) => !planned.has(v.partner)).length };
 }
 
+/* ---------- sample plans (Super Admin: Add examples / Remove examples) ---------- */
+const EX_NOTES = ['قابلت صاحب المحل، طلب جل وشامبو وهيدفع الباقي الأسبوع الجاي', 'المحل كان مقفول، هرجع له الثلاثاء', 'طلب عرض الشيا ٣٠٠ مل، محتاج متابعة على الشريحة', 'دفع جزء من المديونية والباقي بشيك آخر الشهر', 'المسؤول عن المشتريات مسافر، اتأجلت للأسبوع الجاي'];
+const EX_DAY = ['يوم كويس: أغلب الزيارات تمت والتحصيل ماشي', 'الزحمة أخرتني، زيارتين اتأجلوا', 'تحصيل أقل من المتوقع، هتابع مع العملاء الأسبوع الجاي'];
+const EX_PRODUCTS = ['Argan leave-in 450, Shea 300 offer', 'Curly hold gel, Vitamin E cream', 'Coconut shampoo, Satins', 'Sulfate free shampoo, Shower gels', 'Activator line, Gels'];
+async function makeExamples(q, admin) {
+  const all = await people(q), planners = all.filter((x) => PLANNERS.includes(x.role));
+  if (!planners.length) throw new HttpError(400, 'Make at least one person a Salesperson or District Manager on the Users page first.');
+  const mgr = new Map((await q`SELECT manager_id, rep_id FROM wp_managers`).map((r) => [r.rep_id, r.manager_id]));
+  const L = new Map((await q`SELECT user_id, odoo_name FROM track_links`).map((r) => [r.user_id, r.odoo_name]));
+  // real customers: each person's own list when linked, else customers who ordered lately
+  const c = odooConfig(); let pool = [];
+  if (!c.missing.length) {
+    const os = await sr(c, 'sale.order', [['state', 'in', ['sale', 'done']], ['date_order', '>=', addD(today(), -60) + ' 00:00:00']], ['partner_id'], { limit: 400, order: 'date_order desc' }).catch(() => []);
+    const ids = [...new Set(os.map((o) => nid(o.partner_id)).filter(Boolean))].slice(0, 80);
+    if (ids.length) pool = (await sr(c, 'res.partner', [['id', 'in', ids]], ['display_name', 'city', 'bless_zone_id', 'bless_class'], { limit: 80 }).catch(() => [])).map((p) => ({ id: p.id, name: p.display_name, city: p.city || '', zone: nm(p.bless_zone_id) || p.city || '', cls: p.bless_class ? String(p.bless_class).toUpperCase() : '', avgOrder: 0, overdue: 0 }));
+  }
+  if (!pool.length) pool = ['Nasr City', 'Heliopolis', 'Maadi', 'Alexandria', 'Tanta'].flatMap((z, i) => [1, 2, 3].map((k) => ({ id: null, name: `Example pharmacy ${i * 3 + k}`, city: z, zone: z, cls: 'ABC'[k - 1], avgOrder: 0, overdue: 0 })));
+  const now = Date.now(), thisW = weekOf(today()), nextW = addD(thisW, 7), made = { weeks: 0, visits: 0 };
+  const rnd = (a) => a[Math.floor(Math.random() * a.length)], round = (x) => Math.round(x / 500) * 500;
+  for (const [pi, p] of planners.entries()) {
+    let list = pool;
+    if (L.get(p.id) && !c.missing.length) { const own = await customersOf(c, L.get(p.id)).catch(() => []); if (own.length >= 6) list = own; }
+    const areas = [...new Set(list.map((x) => x.zone || x.city).filter(Boolean))].slice(0, 3), byArea = (a) => list.filter((x) => (x.zone || x.city) === a);
+    const manager = mgr.get(p.id) || admin.id;
+    for (const week of [thisW, nextW]) {
+      if ((await q`SELECT 1 FROM wp_weeks WHERE user_id = ${p.id} AND week = ${week}`).length) continue; // never touch a real plan
+      const past = week === thisW, status = past ? 'approved' : 'submitted';
+      const w = (await q`INSERT INTO wp_weeks (user_id, week, status, submitted_at, decided_by, decided_at, updated_at, example) VALUES (${p.id}, ${week}, ${status}, ${dueOf(week) - 3 * 3600000}, ${past ? manager : null}, ${past ? dueOf(week) + 9 * 3600000 : null}, ${now}, true) RETURNING id`)[0];
+      made.weeks++;
+      const ds = [0, 1, 2, 3, 4, 6].map((k) => addD(week, k));
+      let n = 0;
+      for (const [di, day] of ds.entries()) {
+        const area = areas.length ? areas[di % areas.length] : '', choices = (area ? byArea(area) : list).length ? (area ? byArea(area) : list) : list;
+        for (let k = 0; k < 2 + ((di + pi) % 2); k++) {
+          const cu = choices[(di * 3 + k + pi) % choices.length], goals = [['reorder'], ['collect'], ['reorder', 'slab'], ['products'], ['reorder', 'collect'], ['winback'], ['first']][(di + k + pi) % 7];
+          const expOrder = goals.includes('collect') && goals.length === 1 ? 0 : round(cu.avgOrder || 3000 + ((di * 7 + k * 5 + pi * 3) % 12) * 1500), expCollect = goals.includes('collect') ? round(cu.overdue || 2000 + ((di + k) % 5) * 1000) : 0;
+          let res = null;
+          if (day <= today() && past) { const r = (di + k + pi) % 5; res = r === 1 ? ['missed', 0, 0, EX_NOTES[1]] : r === 4 ? ['moved', 0, 0, EX_NOTES[4]] : ['done', round(expOrder * (0.6 + ((di + k) % 5) * 0.15)), expCollect ? round(expCollect * 0.7) : 0, rnd([EX_NOTES[0], EX_NOTES[2], EX_NOTES[3]])]; }
+          const joint = !past && di === 2 && k === 0 && mgr.get(p.id) ? mgr.get(p.id) : null;
+          const v = (await q`INSERT INTO wp_visits (week_id, user_id, day, partner_id, partner, city, zone, cls, objective, exp_order, exp_collect, products, note, joint_id, created_by, updated_by, created_at, updated_at, res_status, res_order, res_cash, res_note, res_by, res_at)
+            VALUES (${w.id}, ${p.id}, ${day}, ${cu.id || null}, ${cu.name}, ${cu.city || ''}, ${cu.zone || cu.city || ''}, ${cu.cls || ''}, ${goals.join(',')}, ${expOrder}, ${expCollect}, ${rnd(EX_PRODUCTS)}, ${k === 0 && di === 0 ? 'صاحب المحل طلب عرض خاص' : ''}, ${joint}, ${p.id}, ${p.id}, ${now}, ${now}, ${res ? res[0] : null}, ${res ? res[1] : null}, ${res ? res[2] : null}, ${res ? res[3] : null}, ${res ? p.id : null}, ${res ? now : null}) RETURNING id`)[0];
+          n++;
+          if (di === 1 && k === 0) await q`INSERT INTO wp_comments (week_id, visit_id, user_id, body, at) VALUES (${w.id}, ${v.id}, ${manager}, ${'ركز على عرض الشيا هنا وحاول توصله للشريحة التالية'}, ${now})`;
+        }
+        if (past && day <= today() && di < 3) await q`INSERT INTO wp_comments (week_id, user_id, body, at, day) VALUES (${w.id}, ${p.id}, ${EX_DAY[di % EX_DAY.length]}, ${now}, ${day})`;
+      }
+      await q`INSERT INTO wp_comments (week_id, user_id, body, at) VALUES (${w.id}, ${manager}, ${past ? 'خطة كويسة، ركز على التحصيل يوم الاثنين' : 'محتاجين زيارتين زيادة في المنطقة الثالثة'}, ${now})`;
+      made.visits += n;
+    }
+  }
+  return made;
+}
+
 /* ---------- the API ---------- */
 export async function weekplanApi(req, res) {
   await ensure();
@@ -152,6 +206,7 @@ export async function weekplanApi(req, res) {
         const all = await people(q), rows = await q`SELECT manager_id, rep_id FROM wp_managers`;
         out.managers = all.filter((x) => x.role === 'district_manager').map((m) => ({ id: m.id, name: m.username, reps: rows.filter((r) => r.manager_id === m.id).map((r) => r.rep_id) }));
         out.reps = all.filter((x) => x.role === 'salesperson').map((x) => ({ id: x.id, name: x.username }));
+        out.examples = (await q`SELECT COUNT(*)::int AS n FROM wp_weeks WHERE example`)[0].n;
         const c = odooConfig();
         if (!c.missing.length) out.odooNames = (await call(c, 'res.users', 'search_read', [[['share', '=', false]]], { fields: ['name'], limit: 400, context: { active_test: false } }).catch(() => [])).map((x) => x.name).filter(Boolean).sort();
       }
@@ -181,7 +236,7 @@ export async function weekplanApi(req, res) {
       const agg = ws.length ? await q`SELECT week_id, COUNT(*)::int AS n, COUNT(DISTINCT partner)::int AS custs, COUNT(DISTINCT NULLIF(zone, ''))::int AS zones, COALESCE(SUM(exp_order), 0)::float AS ord, COALESCE(SUM(exp_collect), 0)::float AS cash, COUNT(joint_id)::int AS joint FROM wp_visits WHERE week_id = ANY(${ws.map((w) => w.id)}) GROUP BY week_id` : [];
       const cm = ws.length ? await q`SELECT week_id, COUNT(*)::int AS n FROM wp_comments WHERE week_id = ANY(${ws.map((w) => w.id)}) GROUP BY week_id` : [];
       const A = new Map(agg.map((a) => [String(a.week_id), a])), C = new Map(cm.map((c) => [String(c.week_id), c.n]));
-      return res.json({ due: dueOf(week), rows: vis.map((p) => { const w = ws.find((x) => x.user_id === p.id), a = (w && A.get(String(w.id))) || {}; return { user: p.id, name: p.username, role: p.role, status: w ? w.status : 'none', submittedAt: w ? Number(w.submitted_at) || 0 : 0, visits: a.n || 0, customers: a.custs || 0, zones: a.zones || 0, expOrder: Math.round(a.ord || 0), expCollect: Math.round(a.cash || 0), joint: a.joint || 0, comments: (w && C.get(String(w.id))) || 0 }; }) });
+      return res.json({ due: dueOf(week), rows: vis.map((p) => { const w = ws.find((x) => x.user_id === p.id), a = (w && A.get(String(w.id))) || {}; return { user: p.id, name: p.username, role: p.role, example: !!(w && w.example), status: w ? w.status : 'none', submittedAt: w ? Number(w.submitted_at) || 0 : 0, visits: a.n || 0, customers: a.custs || 0, zones: a.zones || 0, expOrder: Math.round(a.ord || 0), expCollect: Math.round(a.cash || 0), joint: a.joint || 0, comments: (w && C.get(String(w.id))) || 0 }; }) });
     }
     if (what === 'cust') {
       const owner = String(req.query.user || u.id), r = await rights(q, u, owner); if (!r.see) throw new HttpError(403, 'You cannot see this plan.');
@@ -206,6 +261,13 @@ export async function weekplanApi(req, res) {
   const fields = (x) => ({ objective: goals(x.objective), expOrder: money(x.expOrder), expCollect: money(x.expCollect), products: txt(x.products, 400), note: txt(x.note, 1000) });
   const touchWeek = (id) => q`UPDATE wp_weeks SET updated_at = ${now} WHERE id = ${id}`;
 
+  if (act === 'examples' || act === 'examples-clear') {
+    if (!isSA(u)) throw new HttpError(403, 'Only the Super Admin can do that.');
+    const ex = (await q`SELECT id FROM wp_weeks WHERE example`).map((r) => r.id);
+    if (ex.length) { await q`DELETE FROM wp_comments WHERE week_id = ANY(${ex})`; await q`DELETE FROM wp_log WHERE week_id = ANY(${ex})`; await q`DELETE FROM wp_visits WHERE week_id = ANY(${ex})`; await q`DELETE FROM wp_weeks WHERE id = ANY(${ex})`; }
+    if (act === 'examples-clear') return res.json({ ok: true, removed: ex.length });
+    return res.json({ ok: true, ...(await makeExamples(q, u)) });
+  }
   if (act === 'assign') {
     if (!isSA(u)) throw new HttpError(403, 'Only the Super Admin can do that.');
     const m = String(b.manager || ''), reps = (Array.isArray(b.reps) ? b.reps : []).map(String).slice(0, 200);
