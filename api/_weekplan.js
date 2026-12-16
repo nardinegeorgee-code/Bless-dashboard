@@ -164,9 +164,12 @@ async function makeExamples(q, admin) {
     const areas = [...new Set(list.map((x) => x.zone || x.city).filter(Boolean))].slice(0, 3), byArea = (a) => list.filter((x) => (x.zone || x.city) === a);
     const manager = mgr.get(p.id) || admin.id;
     for (const week of [thisW, nextW]) {
-      if ((await q`SELECT 1 FROM wp_weeks WHERE user_id = ${p.id} AND week = ${week}`).length) continue; // never touch a real plan
       const past = week === thisW, status = past ? 'approved' : 'submitted';
-      const w = (await q`INSERT INTO wp_weeks (user_id, week, status, submitted_at, decided_by, decided_at, updated_at, example) VALUES (${p.id}, ${week}, ${status}, ${dueOf(week) - 3 * 3600000}, ${past ? manager : null}, ${past ? dueOf(week) + 9 * 3600000 : null}, ${now}, true) RETURNING id`)[0];
+      const had = (await q`SELECT w.id, w.status, (SELECT COUNT(*) FROM wp_visits v WHERE v.week_id = w.id)::int AS n, (SELECT COUNT(*) FROM wp_comments c WHERE c.week_id = w.id)::int AS c FROM wp_weeks w WHERE w.user_id = ${p.id} AND w.week = ${week}`)[0];
+      if (had && (had.n || had.c || had.status !== 'draft')) continue; // never touch a real plan; an empty draft counts as unused
+      const w = had
+        ? (await q`UPDATE wp_weeks SET status = ${status}, submitted_at = ${dueOf(week) - 3 * 3600000}, decided_by = ${past ? manager : null}, decided_at = ${past ? dueOf(week) + 9 * 3600000 : null}, updated_at = ${now}, example = true WHERE id = ${had.id} RETURNING id`)[0]
+        : (await q`INSERT INTO wp_weeks (user_id, week, status, submitted_at, decided_by, decided_at, updated_at, example) VALUES (${p.id}, ${week}, ${status}, ${dueOf(week) - 3 * 3600000}, ${past ? manager : null}, ${past ? dueOf(week) + 9 * 3600000 : null}, ${now}, true) RETURNING id`)[0];
       made.weeks++;
       const ds = [0, 1, 2, 3, 4, 6].map((k) => addD(week, k));
       let n = 0;
