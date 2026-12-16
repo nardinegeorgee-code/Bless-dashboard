@@ -24,6 +24,7 @@ const ROLES=[
   {key:'warehouse',label:'Warehouse',tok:'--role-wh'},
   {key:'marketing_specialist',label:'Marketing Specialist',tok:'--role-ms'},
   {key:'district_manager',label:'District Manager',tok:'--role-dm'},
+  {key:'telesales',label:'Telesales',tok:'--role-ts'},
 ];
 const ROLE=Object.fromEntries(ROLES.map(r=>[r.key,r]));
 const TYPES={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',svg:'image/svg+xml',mp4:'video/mp4',webm:'video/webm',pdf:'application/pdf',txt:'text/plain',csv:'text/csv',md:'text/markdown',json:'application/json'};
