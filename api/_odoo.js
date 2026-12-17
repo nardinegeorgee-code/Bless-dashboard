@@ -79,9 +79,33 @@ export async function needModel(cfg, model, app) {
   if (!f) throw new Error(`The ${app} app is not installed in your Odoo (missing ${model}).`);
   return f;
 }
+/**
+ * search_read that never silently drops rows: it reads in pages until Odoo has no more.
+ * opts.limit is the most rows wanted (default: all of them); opts.top = true keeps the old behaviour of
+ * stopping at opts.limit for "first N" lists sorted by opts.order.
+ */
+const PAGE = 5000, HARD_CAP = 300000;
 export async function sr(cfg, model, domain, fields, opts = {}) {
   const have = await needModel(cfg, model, opts.app || model);
-  return call(cfg, model, 'search_read', [domain], { fields: fields.filter((f) => have.has(f)), limit: opts.limit || 5000, order: opts.order || undefined, context: { lang: 'en_US' } });
+  const f = fields.filter((x) => have.has(x)), ctx = { lang: 'en_US' };
+  if (opts.top || (opts.limit && opts.limit < PAGE)) return call(cfg, model, 'search_read', [domain], { fields: f, limit: opts.limit || PAGE, order: opts.order || undefined, context: ctx });
+  // one call of the size the page asked for (or 5,000); more calls only when Odoo has more than that
+  const size = Math.max(PAGE, opts.limit || 0), order = opts.order ? opts.order + ', id' : 'id', out = [];
+  for (let offset = 0; offset < HARD_CAP; offset += size) {
+    const got = await call(cfg, model, 'search_read', [domain], { fields: f, limit: size, offset, order, context: ctx });
+    out.push(...got);
+    if (got.length < size) break;
+  }
+  return out;
+}
+/** 'YYYY-MM-DD HH:MM:SS' in UTC for the start (or end) of a day in the dashboard's time zone, as Odoo stores datetimes in UTC. */
+export function dayEdge(d, end = false, tz = process.env.DASHBOARD_TZ || 'Africa/Cairo') {
+  const noon = Date.parse(d + 'T12:00:00Z');
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(noon)).map((p) => [p.type, p.value]));
+  const local = Date.parse(`${parts.year}-${parts.month}-${parts.day}T${parts.hour === '24' ? '00' : parts.hour}:${parts.minute}:00Z`);
+  const off = local - noon; // e.g. +2h for Cairo in winter
+  const ms = Date.parse(d + (end ? 'T23:59:59Z' : 'T00:00:00Z')) - off;
+  return new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
 }
 export const nm = (v) => (Array.isArray(v) ? String(v[1] || '') : '');
 export const nid = (v) => (Array.isArray(v) ? v[0] : v || null);

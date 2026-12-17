@@ -9,7 +9,7 @@ import { portfolioSection } from './_portfolio.js';
 import { policySections, savePolicy, buildPrices } from './_policy.js';
 import { botApi } from './_bot.js';
 import { blessSections, BLESS_TABS } from './_blessfield.js';
-import { odooConfig, odooVersion, call, sr, nm, nid, fieldsOf, needModel } from './_odoo.js';
+import { odooConfig, odooVersion, call, sr, nm, nid, fieldsOf, needModel, dayEdge } from './_odoo.js';
 import { parsePeriod, monthPeriod, dayList } from './_period.js';
 import { adSpend, profitTiles } from './_profit.js';
 import { shopConfig, fetchSkuImages } from './_shopify.js';
@@ -32,7 +32,8 @@ const sum = (rows, f) => rows.reduce((a, r) => a + n0(typeof f === 'function' ? 
 const label = (key) => new Date(key + '-15T12:00:00Z').toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 const monthsBack = (n) => { const now = new Date(); const out = []; for (let i = n - 1; i >= 0; i--) { const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)); out.push(d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1)); } return out; };
 const mkey = (s) => String(s || '').slice(0, 7);
-const dt = (d) => d + ' 00:00:00', dtEnd = (d) => d + ' 23:59:59';
+// Day edges in Cairo time (what Odoo's own screens use), converted to UTC as Odoo stores them
+const dt = (d) => dayEdge(d), dtEnd = (d) => dayEdge(d, true);
 
 const section = (id, title, kind, fn, note) => {
   const run = async () => {
