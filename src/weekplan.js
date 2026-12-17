@@ -130,7 +130,7 @@ function visitCard(v, d, ro) {
   const cm = d.comments.filter((c) => c.visit === v.id), open = W.open.has(v.id);
   const edited = v.updatedBy && v.updatedBy !== v.user ? `<span class="kp-tag info">Changed by ${e(nameOf(v.updatedBy))}</span>` : '';
   const acts = ro ? '' : `<div class="wp-acts">${d.can.edit ? `<button class="btn sm ghost" data-wp="edit" data-v="${v.id}">Edit</button><select class="input sm" data-wpc="move" data-v="${v.id}" aria-label="Move to another day">${days(W.week).map((x) => `<option value="${x}" ${x === v.day ? 'selected' : ''}>${e(fD(x))}</option>`).join('')}</select><button class="btn sm ghost" data-wp="del" data-v="${v.id}">Delete</button>` : ''}${d.can.manage && W.me.me.role !== 'ceo' ? `<button class="btn sm ${v.joint === W.me.me.id ? '' : 'ghost'}" data-wp="join" data-v="${v.id}">${v.joint === W.me.me.id ? '✓ I\'ll join' : 'Join this visit'}</button>` : ''}<button class="btn sm ghost" data-wp="cm" data-v="${v.id}">💬 ${cm.length || ''}</button></div>`;
-  return `<div class="wp-v"><div class="wp-vh"><div><b>${e(v.partner)}</b><div class="muted kp-s">${[v.cls ? 'Class ' + v.cls : '', v.zone, v.city].filter(Boolean).map(e).join(' · ')}${ro ? ' · ' + e(fD(v.day)) : ''}</div></div><div class="wp-exp"><span>${bi('Order', 'الطلبية')} <b>${M(v.expOrder)}</b></span><span>${bi('Cash', 'التحصيل')} <b>${M(v.expCollect)}</b></span></div></div>
+  return `<div class="wp-v" id="wpv-${v.id}"><div class="wp-vh"><div><b>${e(v.partner)}</b><div class="muted kp-s">${[v.cls ? 'Class ' + v.cls : '', v.zone, v.city].filter(Boolean).map(e).join(' · ')}${ro ? ' · ' + e(fD(v.day)) : ''}</div></div><div class="wp-exp"><span>${bi('Order', 'الطلبية')} <b>${M(v.expOrder)}</b></span><span>${bi('Cash', 'التحصيل')} <b>${M(v.expCollect)}</b></span></div></div>
     <div>${goalTags(v.objective)}${v.joint ? ' ' + tag(v.joint === W.me.me.id ? 'You will join' : 'With ' + nameOf(v.joint), 'ok') : ''} ${edited}</div>
     ${v.products ? `<div class="wp-line"><span>${bi('Push', 'منتجات')}</span>${e(v.products)}</div>` : ''}${v.note ? `<div class="wp-line"><span>${bi('Note', 'ملاحظة')}</span>${e(v.note)}</div>` : ''}${actualOf(v)}${resultBlock(v, d)}${acts}
     ${open ? `<div class="wp-cm">${cm.map((c) => `<div class="wp-c"><b>${e(nameOf(c.user))}</b> <span class="muted kp-s">${e(when(c.at))}</span><div>${e(c.body)}</div></div>`).join('')}${d.can.comment ? `<div class="wp-cadd"><input class="input" data-wpi="c${v.id}" placeholder="Comment on this visit"><button class="btn sm" data-wp="say" data-v="${v.id}">Send</button></div>` : ''}</div>` : ''}</div>`;
@@ -150,13 +150,67 @@ function dayReport(day, d) {
   return `<div class="wp-day"><div class="wp-dayh"><b>${bi('Day report', 'تقرير اليوم')}</b>${sumLine}</div>${cm.map((c) => `<div class="wp-c"><b>${e(nameOf(c.user))}</b> <span class="muted kp-s">${e(when(c.at))}</span><div dir="auto">${e(c.body)}</div></div>`).join('')}
     ${d.can.comment ? `<div class="wp-cadd"><textarea class="input" rows="2" data-wpi="d${day}" placeholder="How did the day go? · كيف كان اليوم؟" dir="auto"></textarea><button class="btn sm" data-wp="dsay" data-v="${day}">${bi('Send', 'إرسال')}</button></div>` : ''}</div>`;
 }
+/* ---------- board: the week as day columns; drag a card to another day ---------- */
+function boardView(d) {
+  const today = d.today || W.me.today || cairoToday();
+  return `<div class="wp-board">${days(W.week).map((day) => {
+    const list = d.visits.filter((v) => v.day === day), jt = d.joint.filter((j) => j.day === day);
+    return `<div class="wp-col ${day === today ? 'today' : ''}" data-wpdrop="${day}"><div class="wp-colh"><b>${e(fD(day, { weekday: 'short', day: 'numeric', month: 'short' }))}</b><span class="muted kp-s">${list.length} · ${M(sum(list, (v) => v.expOrder))}</span></div>
+      ${list.map((v) => { const r = v.result, rc = r ? (RES[r.status] || RES.done) : null; return `<div class="wp-bc ${r ? 'res-' + rc[2] : ''}" ${d.can.edit ? `draggable="true" data-wpdrag="${v.id}"` : ''}>
+        <b>${e(v.partner)}</b><div class="muted kp-s">${e(v.zone || v.city || '')}${v.cls ? ' · ' + e(v.cls) : ''}</div><div>${goalTags(v.objective)}</div>
+        <div class="kp-s">${v.expOrder ? 'Order ' + M(v.expOrder) : ''}${v.expOrder && v.expCollect ? ' · ' : ''}${v.expCollect ? 'Cash ' + M(v.expCollect) : ''}</div>
+        ${r ? `<div class="kp-s"><b>${e(rc[0])}</b>${r.order ? ' · ' + M(r.order) : ''}</div>` : ''}${v.joint ? `<div class="kp-s">${e(v.joint === W.me.me.id ? 'You will join' : 'With ' + nameOf(v.joint))}</div>` : ''}
+        <div class="wp-bca">${d.can.edit ? `<select class="input sm" data-wpc="move" data-v="${v.id}" aria-label="Move to another day">${days(W.week).map((x) => `<option value="${x}" ${x === v.day ? 'selected' : ''}>${e(fD(x, { weekday: 'short' }))}</option>`).join('')}</select>` : ''}<button class="btn sm ghost" data-wp="open" data-v="${v.id}">Open</button></div></div>`; }).join('')}
+      ${jt.map((j) => `<div class="wp-bc wp-joint"><b>Joining ${e(nameOf(j.owner))}</b><div class="kp-s">${e(j.partner)}</div></div>`).join('')}
+      ${d.can.edit ? `<button class="btn sm ghost wp-cadd2" data-wp="add" data-v="${day}">+ Add</button>` : ''}</div>`;
+  }).join('')}</div>${d.can.edit ? `<p class="muted kp-s">${bi('Drag a card to another day to move the visit', 'اسحب الزيارة ليوم تاني لنقلها')}</p>` : ''}`;
+}
+
+/* ---------- share: WhatsApp message and a printable page (PDF) ---------- */
+const GOAL_TXT = (o) => goalsOf(o).map((k) => OBJM[k].l).join('، ');
+function shareText(d) {
+  const today = d.today || W.me.today || cairoToday(), st = STATUS[d.week.status] || STATUS.draft, vs = d.visits;
+  const L = [`*الخطة الأسبوعية · Weekly plan*`, `${(d.names && d.names[d.week.user]) || ''} — ${fD(W.week)} – ${fD(addD(W.week, 5))}`, `${st[0]}`, ''];
+  for (const day of days(W.week)) {
+    const list = vs.filter((v) => v.day === day); if (!list.length) continue;
+    L.push(`📅 *${fD(day, { weekday: 'long', day: 'numeric', month: 'short' })}*`);
+    for (const v of list) {
+      L.push(`• ${v.partner}${v.zone ? ' (' + v.zone + ')' : ''} — ${GOAL_TXT(v.objective)}`);
+      const exp = [v.expOrder ? 'طلبية ' + M(v.expOrder) : '', v.expCollect ? 'تحصيل ' + M(v.expCollect) : ''].filter(Boolean).join(' · ');
+      if (exp) L.push(`   ${exp}`);
+      if (v.products) L.push(`   منتجات: ${v.products}`);
+      if (v.result && day <= today) { const rc = RES[v.result.status] || RES.done; L.push(`   ${v.result.status === 'done' ? '✅' : v.result.status === 'missed' ? '❌' : '⏸️'} ${rc[1]}${v.result.order ? ' · طلبية ' + M(v.result.order) : ''}${v.result.cash ? ' · تحصيل ' + M(v.result.cash) : ''}${v.result.note ? ' — ' + v.result.note : ''}`); }
+    }
+    L.push('');
+  }
+  L.push(`الإجمالي: ${vs.length} زيارة · طلبيات متوقعة ${M(sum(vs, (v) => v.expOrder))} · تحصيل متوقع ${M(sum(vs, (v) => v.expCollect))}`);
+  const res = vs.filter((v) => v.result); if (res.length) L.push(`النتائج: ${res.filter((v) => v.result.status === 'done').length}/${res.length} تمت · طلبيات ${M(sum(res, (v) => v.result.order))} · تحصيل ${M(sum(res, (v) => v.result.cash))}`);
+  return L.join('\n');
+}
+function printPlan(d) {
+  const today = d.today || W.me.today || cairoToday(), st = STATUS[d.week.status] || STATUS.draft, vs = d.visits;
+  const who = (d.names && d.names[d.week.user]) || '';
+  const rows = days(W.week).map((day) => { const list = vs.filter((v) => v.day === day); if (!list.length) return ''; return `<tr class="dh"><td colspan="6">${e(fD(day, { weekday: 'long', day: 'numeric', month: 'long' }))} · ${list.length} visit${list.length === 1 ? '' : 's'}</td></tr>${list.map((v) => { const r = v.result && day <= today ? v.result : null, rc = r ? (RES[r.status] || RES.done) : null; return `<tr><td><b>${e(v.partner)}</b><br><small>${e([v.cls ? 'Class ' + v.cls : '', v.zone || v.city].filter(Boolean).join(' · '))}</small></td><td dir="rtl">${e(GOAL_TXT(v.objective))}</td><td class="n">${v.expOrder ? M(v.expOrder) : '–'}</td><td class="n">${v.expCollect ? M(v.expCollect) : '–'}</td><td>${e(v.products || '')}${v.note ? `<br><small>${e(v.note)}</small>` : ''}</td><td>${r ? `<b>${e(rc[0])} · <span dir="rtl">${e(rc[1])}</span></b>${r.order ? '<br>Order ' + M(r.order) : ''}${r.cash ? '<br>Cash ' + M(r.cash) : ''}${r.note ? `<br><small dir="auto">${e(r.note)}</small>` : ''}` : '<span class="blank"></span>'}</td></tr>`; }).join('')}`; }).join('');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Weekly plan · ${e(who)} · ${e(fD(W.week))}</title><style>
+    body{font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;color:#2a1b28;margin:24px}h1{margin:0;font-size:22px}p{margin:4px 0 14px;color:#6b5566}
+    table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #e3d3dc;padding:6px 8px;vertical-align:top;text-align:left}th{background:#f6eef2}
+    .dh td{background:#7a2f64;color:#fff;font-weight:700}.n{text-align:right;white-space:nowrap}small{color:#6b5566}.blank{display:inline-block;width:100%;height:28px}
+    .tot{margin-top:10px;font-weight:600}@media print{body{margin:10mm}button{display:none}}</style></head><body>
+    <h1>Weekly plan · <span dir="rtl">الخطة الأسبوعية</span></h1><p><b>${e(who)}</b> · ${e(fD(W.week))} – ${e(fD(addD(W.week, 5)))} · ${e(st[0])}</p>
+    <table><thead><tr><th>Customer · العميل</th><th>Goals · الأهداف</th><th>Order · الطلبية</th><th>Cash · التحصيل</th><th>Push / note · منتجات / ملاحظات</th><th>What happened · ماذا حدث</th></tr></thead><tbody>${rows || '<tr><td colspan="6">No visits.</td></tr>'}</tbody></table>
+    <p class="tot">${vs.length} visits · orders expected ${M(sum(vs, (v) => v.expOrder))} · cash expected ${M(sum(vs, (v) => v.expCollect))}</p>
+    <button onclick="print()">Print / Save as PDF</button><script>setTimeout(()=>print(),300)<\/script></body></html>`;
+  const w = window.open('', '_blank'); if (!w) { H.toast('Allow pop-ups to print'); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+}
+
 function personView() {
   const d = W.data; if (!d) return '<div class="empty"><b>Loading…</b></div>'; if (d.err) return `<p class="rv-warn">${e(d.err)}</p>`;
   const vs = d.visits, a = W.actual, today = W.me.today || cairoToday();
   const done = a && a.linked ? vs.filter((v) => a.visits.some((x) => x.partner === v.partnerId)).length : null, due = vs.filter((v) => v.day < today).length;
   const tiles = `<div class="rv-tiles sm">${tile('Visits · الزيارات', vs.length, new Set(vs.map((v) => v.partner)).size + ' customers')}${tile('Areas · المناطق', new Set(vs.map((v) => v.zone || v.city).filter(Boolean)).size, 'zones or cities')}${tile('Orders expected · الطلبيات المتوقعة', M(sum(vs, (v) => v.expOrder)), 'EGP before VAT')}${tile('Cash expected · التحصيل المتوقع', M(sum(vs, (v) => v.expCollect)), 'EGP')}${vs.some((v) => v.result) ? tile('Results · النتائج', `${vs.filter((v) => v.result && v.result.status === 'done').length} / ${vs.filter((v) => v.day <= today).length}`, `order ${M(sum(vs, (v) => v.result ? v.result.order : 0))} · cash ${M(sum(vs, (v) => v.result ? v.result.cash : 0))}`) : ''}${done !== null && due ? tile('Done as planned · تم حسب الخطة', `${done} / ${vs.length}`, a.unplanned ? a.unplanned + ' visits not in the plan' : 'from Odoo visits') : ''}</div>`;
   const add = d.can.edit ? `<button class="btn" data-wp="add">+ ${bi('Add a visit', 'إضافة زيارة')}</button>` : '';
-  const grp = groups(d).map(([k, list]) => {
+  const grp = W.group === 'board' ? boardView(d) : groups(d).map(([k, list]) => {
     const head = W.group === 'day' ? fD(k, { weekday: 'long', day: 'numeric', month: 'short' }) : k;
     const jt = W.group === 'day' ? d.joint.filter((j) => j.day === k) : [];
     if (!list.length && !jt.length && W.group !== 'day') return '';
@@ -164,7 +218,8 @@ function personView() {
       ${list.map((v) => visitCard(v, d)).join('')}${jt.map((j) => `<div class="wp-v wp-joint"><b>Joining ${e(nameOf(j.owner))}</b> at ${e(j.partner)} <span class="muted kp-s">${[j.zone, j.city].filter(Boolean).map(e).join(' · ')}</span></div>`).join('')}${!list.length && !jt.length ? '<p class="muted kp-s">No visits.</p>' : ''}${W.group === 'day' ? dayReport(k, d) : ''}</div>`;
   }).join('');
   const wc = d.comments.filter((c) => !c.visit && !c.day);
-  return `${statusBar(d)}${tiles}${W.form ? formHTML() : ''}<div class="kp-bar">${add}<span class="muted">${bi('Show by', 'عرض حسب')}:</span>${seg('group', W.group, [['day', 'Day · اليوم'], ['area', 'Area · المنطقة'], ['cust', 'Customer · العميل']])}</div>${grp}
+  const share = vs.length ? `<button class="btn sm ghost" data-wp="wa">${bi('Send on WhatsApp', 'إرسال واتساب')}</button><button class="btn sm ghost" data-wp="print">${bi('Print / PDF', 'طباعة')}</button>` : '';
+  return `${statusBar(d)}${tiles}${W.form ? formHTML() : ''}<div class="kp-bar">${add}<span class="muted">${bi('Show by', 'عرض حسب')}:</span>${seg('group', W.group, [['day', 'Day · اليوم'], ['board', 'Board · لوحة'], ['area', 'Area · المنطقة'], ['cust', 'Customer · العميل']])}<span class="wp-share">${share}</span></div>${grp}
   <section class="panel rv-card"><div class="rv-ch"><h2>${bi('Comments on the week', 'تعليقات على الأسبوع')}</h2></div>${wc.map((c) => `<div class="wp-c"><b>${e(nameOf(c.user))}</b> <span class="muted kp-s">${e(when(c.at))}</span><div>${e(c.body)}</div></div>`).join('') || '<p class="muted">No comments yet.</p>'}
   ${d.can.comment ? `<div class="wp-cadd"><input class="input" data-wpi="cw" placeholder="Comment on the whole week"><button class="btn sm" data-wp="say" data-v="0">Send</button></div>` : ''}
   ${d.log.length ? `<details class="kp-howbox"><summary>Changes after submitting (${d.log.length})</summary>${d.log.map((l) => `<div class="wp-c"><span class="muted kp-s">${e(when(l.at))}</span> ${e(l.text)}</div>`).join('')}</details>` : ''}</section>`;
@@ -321,6 +376,9 @@ document.addEventListener('click', (ev) => {
   if (a === 'rcancel') { W.res = null; draw(); return; }
   if (a === 'rsave') { const f = W.res; run(async () => { await post({ action: 'result', id: f.id, status: f.status, order: f.order, cash: f.cash, note: f.note }); W.res = null; H.toast('Saved · تم الحفظ'); await reload(); }); return; }
   if (a === 'dsay') { const body = val(`[data-wpi="d${v}"]`).trim(); if (!body) return; run(async () => { await post({ action: 'comment', weekId: d.week.id, day: v, body }); await reload(); }); return; }
+  if (a === 'wa') { window.open('https://wa.me/?text=' + encodeURIComponent(shareText(d)), '_blank', 'noopener'); return; }
+  if (a === 'print') { printPlan(d); return; }
+  if (a === 'open') { W.group = 'day'; draw(); setTimeout(() => { const el = document.getElementById('wpv-' + v); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('wp-flash'); } }, 50); return; }
   if (a === 'cm') { if (W.open.has(+v)) W.open.delete(+v); else W.open.add(+v); draw(); return; }
   if (a === 'say') { const body = val(+v ? `[data-wpi="c${v}"]` : '[data-wpi="cw"]').trim(); if (!body) return; run(async () => { await post({ action: 'comment', visitId: +v || 0, weekId: d.week.id, body }); if (+v) W.open.add(+v); await reload(); }); return; }
   if (a === 'submit') { run(async () => { await post({ action: 'submit', user: W.who, week: W.week }); H.toast('Plan sent for approval'); await reload(); }); return; }
@@ -351,4 +409,15 @@ document.addEventListener('change', (ev) => {
 document.addEventListener('keydown', (ev) => {
   const t = ev.target; if (ev.key !== 'Enter' || !t || !t.dataset || !t.dataset.wpi || H.route() !== 'wplan') return;
   if (/^c(\d+|w)$/.test(t.dataset.wpi)) { ev.preventDefault(); const id = t.dataset.wpi === 'cw' ? '0' : t.dataset.wpi.slice(1); document.querySelector(`[data-wp="say"][data-v="${id}"]`)?.click(); }
+});
+
+/* drag a visit card to another day on the board */
+document.addEventListener('dragstart', (ev) => { const c = ev.target.closest && ev.target.closest('[data-wpdrag]'); if (!c || H.route() !== 'wplan') return; ev.dataTransfer.setData('text/plain', c.dataset.wpdrag); ev.dataTransfer.effectAllowed = 'move'; c.classList.add('dragging'); });
+document.addEventListener('dragend', (ev) => { const c = ev.target.closest && ev.target.closest('[data-wpdrag]'); if (c) c.classList.remove('dragging'); document.querySelectorAll('.wp-col.over').forEach((x) => x.classList.remove('over')); });
+document.addEventListener('dragover', (ev) => { const col = ev.target.closest && ev.target.closest('[data-wpdrop]'); if (!col || H.route() !== 'wplan') return; ev.preventDefault(); document.querySelectorAll('.wp-col.over').forEach((x) => x !== col && x.classList.remove('over')); col.classList.add('over'); });
+document.addEventListener('drop', (ev) => {
+  const col = ev.target.closest && ev.target.closest('[data-wpdrop]'); if (!col || H.route() !== 'wplan') return; ev.preventDefault(); col.classList.remove('over');
+  const id = +ev.dataTransfer.getData('text/plain'), day = col.dataset.wpdrop, v = W.data && W.data.visits.find((x) => x.id === id); if (!v || v.day === day) return;
+  v.day = day; draw(); // show it moved at once
+  run(async () => { await post({ action: 'update', id, day }); H.toast('Moved to ' + fD(day)); await reload(); });
 });
