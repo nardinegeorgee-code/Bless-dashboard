@@ -47,6 +47,15 @@ const fDate = (d) => (d ? new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB',
 const card = (title, body, extra = '', note = '', cls = '') => `<section class="panel rv-card mk-card ${cls}"><div class="rv-ch"><h2>${title}</h2>${extra}</div>${body}${note ? `<p class="rv-note">${note}</p>` : ''}</section>`;
 const tile = (l, v, sub, cls = '') => `<div class="rv-tile ${cls}"><span class="rv-tl">${e(l)}</span><b class="rv-tv">${v}</b>${sub ? `<span class="rv-ts">${sub}</span>` : ''}</div>`;
 const nowYM = () => { const d = new Date(Date.now() + 2 * 3600000); return [d.getUTCFullYear(), d.getUTCMonth() + 1]; };
+const heroesOf = (x) => (x && Array.isArray(x.heroes) && x.heroes.length ? x.heroes : x && x.hero ? [x.hero] : []);
+const heroChips = (x, max = 4) => { const h = heroesOf(x); return h.length ? `<span class="mk-heroes">${h.slice(0, max).map((p) => `<span class="mk-hero">★ ${e(p)}</span>`).join('')}${h.length > max ? `<span class="mk-more">+${h.length - max} more</span>` : ''}</span>` : ''; };
+/** Several hero products: chips with ✕, a box to add more (pick from the Catalogue list or type, then Enter or Add). */
+function heroPicker(big) {
+  const h = heroesOf(M.draft);
+  if (!edit()) return h.length ? heroChips(M.draft, 99) : none;
+  return `<div class="mk-hp">${h.length ? `<div class="mk-heroes">${h.map((p, i) => `<span class="mk-hero mk-hchip">★ ${e(p)}<button type="button" data-mk="hero-del" data-i="${i}" aria-label="Remove ${e(p)}">✕</button></span>`).join('')}</div>` : ''}
+    <div class="mk-hadd"><input class="input${big ? ' mk-big' : ''}" data-mkhero="1" placeholder="${h.length ? 'Add another product' : 'Pick or type a product'}" list="mk-prod"><button type="button" class="btn sm" data-mk="hero-add">+ Add</button></div></div>`;
+}
 const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
 
 /* ---------- loading and saving ---------- */
@@ -62,6 +71,7 @@ async function loadProducts() {
 const partOf = (view) => (view === 'month' ? month(M.m) : view === 'quarter' ? plan().quarters['Q' + M.q] : view === 'settings' ? M.data.settings : plan().year);
 async function save() {
   if (!M.draft || M.saving) return;
+  document.querySelectorAll('[data-mkhero]').forEach((i) => { const v = i.value.trim(); if (!v) return; const h = heroesOf(M.draft).slice(); if (!h.some((x) => x.toLowerCase() === v.toLowerCase())) h.push(v); M.draft.heroes = h; M.draft.hero = h.join(', '); i.value = ''; }); // typed but not added yet
   const part = M.view, body = { action: part, year: M.year, data: M.draft, at: M.draft.at || 0 };
   if (part === 'month') body.m = M.m; if (part === 'quarter') body.q = M.q;
   M.saving = true; draw();
@@ -123,7 +133,7 @@ function board() {
   const rows = [
     ['Occasion', (m) => (m.occasion ? `<span class="mk-occ">${e(m.occasion)}</span>` : none)],
     ['Idea of the month', (m) => (m.idea ? `<b class="mk-idea">${e(m.idea)}</b>` : none)],
-    ['Hero product', (m) => (m.hero ? `<span class="mk-hero">★ ${e(m.hero)}</span>` : none)],
+    ['Hero products', (m) => heroChips(m, M.qf ? 6 : 3) || none],
     ...(conf().fields || []).map((f) => [f.label, (m) => ((m.fields || {})[f.k] ? `<span class="mk-fv">${e(m.fields[f.k])}</span>` : none)]),
     ...secs().map((s) => [s.label, (m) => chips(m[s.k], M.qf ? 6 : 3)]),
     ['Budget', (m) => (mBudget(m) || mSpent(m) ? `<span class="mk-bud"><b>${egp(mBudget(m))}</b>${mSpent(m) ? `<small>spent ${egp(mSpent(m))}</small>` : ''}</span>` : none)],
@@ -133,7 +143,7 @@ function board() {
     const Q = P.quarters['Q' + q] || {}, mq = [1, 2, 3].map((i) => month((q - 1) * 3 + i)), b = Q.budget || sum(mq, mBudget);
     return `<button class="mk-q${cy === M.year && qOf(cm) === q ? ' now' : ''}" data-mk="open" data-view="quarter" data-n="${q}"><span class="mk-qn">Q${q}<small>${MON[(q - 1) * 3].slice(0, 3)} – ${MON[(q - 1) * 3 + 2].slice(0, 3)}</small></span>
       <b class="mk-qt">${Q.theme ? e(Q.theme) : '<span class="mk-none">No theme yet</span>'}</b>${Q.objective ? `<span class="mk-qo">${e(Q.objective)}</span>` : ''}
-      <span class="mk-qf">${Q.hero ? `<span class="mk-hero">★ ${e(Q.hero)}</span>` : ''}<span>${b ? egp(b) : ''}</span></span><span class="mk-qe">${edit() ? 'Edit quarter →' : 'Open quarter →'}</span></button>`;
+      <span class="mk-qf">${heroChips(Q, 3)}<span>${b ? egp(b) : ''}</span></span><span class="mk-qe">${edit() ? 'Edit quarter →' : 'Open quarter →'}</span></button>`;
   };
   const isNow = (n) => cy === M.year && cm === n;
   const head1 = qs.map((q) => `<th colspan="3" class="mk-qh"><button data-mk="open" data-view="quarter" data-n="${q}">Q${q}${P.quarters['Q' + q] && P.quarters['Q' + q].theme ? ` · ${e(P.quarters['Q' + q].theme)}` : ''}</button></th>`).join('');
@@ -242,7 +252,7 @@ function monthView() {
     ${saveBar('month')}
     <div class="mk-two">
       ${card('💡 The idea of the month', `${field('The idea', inp('idea', d.idea, 'One line, e.g. "Back to school, back to your curls"', 'mk-big'))}${field('Why this idea, the story behind it', area('why', d.why, 'The insight, the message, the tone, the call to action', 3))}${field('Occasion / season', inp('occasion', d.occasion, 'e.g. Ramadan, Mother\'s Day, Summer, Black Friday'))}`, '', '', 'mk-ideac')}
-      ${card('★ Hero product', `${field('Hero product', edit() ? `<input class="input mk-big" data-mkf="hero" value="${val(d.hero)}" placeholder="Pick or type a product" list="mk-prod">` : inp('hero', d.hero), 'The product every activity this month pushes. The list comes from the Catalogue.')}${field('Why this product now', area('heroWhy', d.heroWhy, 'Season, stock, margin, new launch, what we want people to try', 3))}`, '', '', 'mk-heroc')}
+      ${card('★ Hero products', `${field('Hero products', heroPicker(true), 'The products every activity this month pushes. Add as many as you need; the list comes from the Catalogue.')}${field('Why these products now', area('heroWhy', d.heroWhy, 'Season, stock, margin, new launch, what we want people to try', 3))}`, '', '', 'mk-heroc')}
     </div>
     ${fl.length ? card('More about this month', `<div class="mk-fg">${fl.map((f) => field(f.label, f.long ? area('fields.' + f.k, (d.fields || {})[f.k], '', 3) : inp('fields.' + f.k, (d.fields || {})[f.k]))).join('')}</div>`, edit() ? '<button class="btn sm ghost" data-mk="open" data-view="settings">⚙ Change these fields</button>' : '') : edit() ? `<div class="mk-tip">Need more fields here (a tagline, a hashtag, the influencer of the month…)? <button class="btn sm ghost" data-mk="open" data-view="settings">⚙ Add your own fields and sections</button></div>` : ''}
     ${secs().map(itemsCard).join('')}
@@ -255,13 +265,13 @@ function monthView() {
 
 function quarterView() {
   const q = M.q, d = M.draft, ms = [1, 2, 3].map((i) => (q - 1) * 3 + i);
-  const sub = ms.map((n) => { const m = month(n); return `<button class="mk-qm" data-mk="open" data-view="month" data-n="${n}"><b>${MON[n - 1]}</b><span>${m.idea ? '💡 ' + e(m.idea) : '<span class="mk-none">No idea yet</span>'}</span>${m.hero ? `<span class="mk-hero">★ ${e(m.hero)}</span>` : ''}<span class="muted">${items(m).length} items · ${egp(mBudget(m))}</span></button>`; }).join('');
+  const sub = ms.map((n) => { const m = month(n); return `<button class="mk-qm" data-mk="open" data-view="month" data-n="${n}"><b>${MON[n - 1]}</b><span>${m.idea ? '💡 ' + e(m.idea) : '<span class="mk-none">No idea yet</span>'}</span>${heroChips(m, 3)}<span class="muted">${items(m).length} items · ${egp(mBudget(m))}</span></button>`; }).join('');
   const mb = sum(ms.map(month), mBudget);
   return `<div class="rvw mk mk-ed">${helperLists()}
     <div class="mk-nav"><button class="btn sm ghost" data-mk="open" data-view="board">← Back to the year</button><div class="mk-pn"><button class="btn sm ghost" data-mk="open" data-view="quarter" data-n="${q - 1}" ${q > 1 ? '' : 'disabled'}>‹ Q${q - 1 || ''}</button><button class="btn sm ghost" data-mk="open" data-view="quarter" data-n="${q + 1}" ${q < 4 ? '' : 'disabled'}>Q${q < 4 ? q + 1 : ''} ›</button></div></div>
     <header class="rv-hero"><div><p class="eyebrow">Marketing plan · ${M.year}</p><h1>Q${q} · ${MON[ms[0] - 1]} to ${MON[ms[2] - 1]}</h1></div></header>
     ${saveBar('quarter')}
-    ${card('The quarter', `${field('Theme of the quarter', inp('theme', d.theme, 'e.g. "Summer-proof hair"', 'mk-big'))}${field('Objective', area('objective', d.objective, 'What this quarter must achieve: awareness, launch, sell-out, distribution…', 3))}${field('Hero product of the quarter', edit() ? `<input class="input" data-mkf="hero" value="${val(d.hero)}" placeholder="Pick or type a product" list="mk-prod">` : inp('hero', d.hero))}${field('Quarter budget (EGP)', inp('budget', d.budget || '', mb ? `Months add up to ${int(mb)}` : '', '', 'number'), 'Leave empty to use the total of the three months.')}`)}
+    ${card('The quarter', `${field('Theme of the quarter', inp('theme', d.theme, 'e.g. "Summer-proof hair"', 'mk-big'))}${field('Objective', area('objective', d.objective, 'What this quarter must achieve: awareness, launch, sell-out, distribution…', 3))}${field('Hero products of the quarter', heroPicker(false))}${field('Quarter budget (EGP)', inp('budget', d.budget || '', mb ? `Months add up to ${int(mb)}` : '', '', 'number'), 'Leave empty to use the total of the three months.')}`)}
     ${kpiCard('Quarter KPIs: the few numbers that say whether the quarter worked.')}
     ${card('Notes', area('notes', d.notes, 'Approvals, agencies, risks', 3))}
     ${card('Months in this quarter', `<div class="mk-qms">${sub}</div>`)}
@@ -308,11 +318,11 @@ function settingsView() {
 /* ---------- CSV ---------- */
 function csv() {
   const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`, fl = conf().fields || [];
-  const out = [['Month', 'Quarter', 'Idea of the month', 'Hero product', ...fl.map((f) => f.label), 'Section', 'Item', 'Details', 'Owner', 'Due', 'Status', 'Channel / place', 'Budget category', 'Planned cost', 'Actual cost', 'Link'].map(q).join(',')];
+  const out = [['Month', 'Quarter', 'Idea of the month', 'Hero products', ...fl.map((f) => f.label), 'Section', 'Item', 'Details', 'Owner', 'Due', 'Status', 'Channel / place', 'Budget category', 'Planned cost', 'Actual cost', 'Link'].map(q).join(',')];
   for (let n = 1; n <= 12; n++) {
-    const m = month(n), base = [MON[n - 1], 'Q' + qOf(n), m.idea, m.hero, ...fl.map((f) => (m.fields || {})[f.k] || '')];
+    const m = month(n), base = [MON[n - 1], 'Q' + qOf(n), m.idea, heroesOf(m).join(', '), ...fl.map((f) => (m.fields || {})[f.k] || '')];
     const its = items(m);
-    if (!its.length && (m.idea || m.hero)) out.push([...base, '', '', '', '', '', '', '', '', '', '', ''].map(q).join(','));
+    if (!its.length && (m.idea || heroesOf(m).length)) out.push([...base, '', '', '', '', '', '', '', '', '', '', ''].map(q).join(','));
     for (const x of its) out.push([...base, (secs(true).find((s) => s.k === x.sec) || {}).label, x.t, x.d, x.owner, x.due, (ST[x.status] || ST.planned)[0], x.where, x.cat && catOf(x.cat) ? catOf(x.cat).label : '', x.cost || '', x.spent || '', x.link].map(q).join(','));
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + out.join('\n')], { type: 'text/csv' })); a.download = `Bless marketing plan ${M.year}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -327,6 +337,13 @@ function setPath(o, path, v) {
 function markDirty() {
   if (M.dirty) return; M.dirty = true;
   document.querySelectorAll('.mk-save').forEach((b) => { b.classList.add('dirty'); const s = b.querySelector('span'); if (s) s.textContent = 'Changes not saved yet'; const d = b.querySelector('[data-mk="discard"]'); if (d) d.disabled = false; });
+}
+function addHero(inpEl) {
+  const v = (inpEl && inpEl.value || '').trim(); if (!v) { if (inpEl) inpEl.focus(); return; }
+  const h = heroesOf(M.draft).slice();
+  if (!h.some((x) => x.toLowerCase() === v.toLowerCase())) h.push(v);
+  M.draft.heroes = h; M.draft.hero = h.join(', '); M.dirty = true; draw();
+  const n = document.querySelector('[data-mkhero]'); if (n) n.focus();
 }
 function addCfg(list, label) {
   const d = M.draft;
@@ -354,6 +371,8 @@ document.addEventListener('click', (ev) => {
   else if (a === 'copy') { const from = +b.dataset.v; if (!confirm(`Start ${M.year} from the ${from} plan? Themes, ideas, hero products, sections and the list of items are copied; dates, status and money spent are not.`)) return; H.api('POST', '/api/data?mk=1', { action: 'copy', year: M.year, from }).then(() => { H.toast(`${M.year} started from ${from}.`); load(); }).catch((err) => H.toast(err.message)); }
   else if (a === 'keep') { H.api('POST', '/api/data?mk=1', { action: 'keep', year: M.year }).then(() => { H.toast(`The plan is now your ${M.year} plan.`); load(); }).catch((err) => H.toast(err.message)); }
   else if (a === 'clear') { if (!confirm(`Remove the sample plan for ${M.year}? Everything in ${M.year}, including any changes you made to it, is deleted.`)) return; H.api('POST', '/api/data?mk=1', { action: 'clear', year: M.year }).then(() => { H.toast('Sample removed.'); load(); }).catch((err) => H.toast(err.message)); }
+  else if (a === 'hero-add') addHero(b.closest('.mk-hadd').querySelector('[data-mkhero]'));
+  else if (a === 'hero-del') { const h = heroesOf(M.draft).slice(); h.splice(+b.dataset.i, 1); M.draft.heroes = h; M.draft.hero = h.join(', '); M.dirty = true; draw(); }
   else if (a === 'csv') csv();
   else if (a === 'print') window.print();
 });
@@ -370,6 +389,9 @@ document.addEventListener('input', (ev) => {
 // numbers and categories change the budget table: redraw when the field is left, not on every key
 document.addEventListener('change', (ev) => { const t = ev.target; if (!t || !t.dataset || H.route() !== 'mkt' || M.view !== 'month') return; const f = t.dataset.mkf || ''; if (t.type === 'number' || /\.cat$/.test(f)) setTimeout(draw, 0); });
 window.addEventListener('beforeunload', (ev) => { if (M.dirty && H.route() === 'mkt') { ev.preventDefault(); ev.returnValue = ''; } });
+document.addEventListener('keydown', (ev) => { const t = ev.target; if (ev.key === 'Enter' && t && t.dataset && t.dataset.mkhero && H.route() === 'mkt') { ev.preventDefault(); addHero(t); } });
+// picking a product from the Catalogue list adds it straight away
+document.addEventListener('input', (ev) => { const t = ev.target; if (!t || !t.dataset || !t.dataset.mkhero || H.route() !== 'mkt' || !M.products) return; if (ev.inputType === 'insertReplacementText' || (ev.inputType == null && M.products.includes(t.value))) addHero(t); });
 document.addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key === 's' && H.route() === 'mkt' && M.draft && edit()) { ev.preventDefault(); save(); } });
 export function mkLeaveOk() { return H.route() !== 'mkt' || leaveOk(); }
 export function mkClean() { M.dirty = false; }

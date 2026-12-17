@@ -3104,3 +3104,7 @@ body{margin:0}
 .py-next{font-size:.78rem;color:var(--muted);margin-top:4px;line-height:1.45}.py-next b{color:var(--accent-text)}.py-next.ok{color:var(--ok)}
 .py-tot{font-size:1.05rem}
 .py-ed{display:inline-flex;gap:4px;align-items:center}.py-ed .input{width:110px}
+.mk-heroes{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.mk-hp{display:grid;gap:8px}.mk-hadd{display:flex;gap:6px}.mk-hadd input{flex:1}
+.mk-hchip{display:inline-flex;align-items:center;gap:6px;background:color-mix(in srgb,var(--plum,#7A2F64) 10%,transparent);border-radius:999px;padding:4px 6px 4px 12px}
+.mk-hchip button{all:unset;cursor:pointer;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:.7rem;color:var(--muted)}.mk-hchip button:hover{background:var(--surface-2);color:var(--danger)}
