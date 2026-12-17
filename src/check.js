@@ -8,8 +8,8 @@ const e = (s) => H.esc(s);
 const money = (v) => (v === null || v === undefined || !isFinite(v) ? '–' : 'EGP ' + Math.round(v).toLocaleString('en-US'));
 const int = (v) => (v === null || v === undefined ? '–' : Math.round(v).toLocaleString('en-US'));
 const ym = (d) => d.toISOString().slice(0, 7);
-const months = () => { const out = [], d = new Date(); d.setUTCDate(15); for (let i = 0; i < 12; i++) { out.push(ym(d)); d.setUTCMonth(d.getUTCMonth() - 1); } return out; };
-const label = (k) => new Date(k + '-15T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const months = () => { const out = [], d = new Date(); d.setUTCDate(15); for (let i = 0; i < 12; i++) { out.push(ym(d)); d.setUTCMonth(d.getUTCMonth() - 1); } return [...out, 'ytd']; };
+const label = (k) => k === 'ytd' ? 'This year so far' : new Date(k + '-15T12:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const lastDay = (k) => { const [y, m] = k.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
 
 function tilesOf(res) {
@@ -19,9 +19,9 @@ function tilesOf(res) {
 
 async function load() {
   const k = C.month || months()[0]; C.month = k; C.busy = true; C.err = ''; draw();
-  const from = k + '-01', to = k === months()[0] ? new Date().toISOString().slice(0, 10) : lastDay(k);
+  const today = new Date().toISOString().slice(0, 10), from = k === 'ytd' ? today.slice(0, 4) + '-01-01' : k + '-01', to = k === 'ytd' || k === months()[0] ? today : lastDay(k);
   try {
-    const [a, d] = await Promise.all([H.api('GET', `/api/odoo?audit=1&from=${from}&to=${to}`), H.api('GET', `/api/odoo?tab=sales&month=${k}&from=${from}&to=${to}&refresh=1`).catch((x) => ({ error: x.message }))]);
+    const [a, d] = await Promise.all([H.api('GET', `/api/odoo?audit=1&from=${from}&to=${to}`), H.api('GET', `/api/odoo?tab=sales&from=${from}&to=${to}&refresh=1`).catch((x) => ({ error: x.message }))]);
     C.a = a; C.dash = tilesOf(d);
   } catch (x) { C.err = x.message; }
   C.busy = false; draw();
@@ -60,7 +60,9 @@ function draw() {
       <div class="tablewrap"><table class="dt"><thead><tr><th>Number</th><th class="num">Odoo says</th><th class="num">Dashboard shows</th><th class="num">Difference</th><th>Where to see it in Odoo</th></tr></thead><tbody>
       ${row('Confirmed sales orders', so.odooScreens && so.odooScreens.count, D['Confirmed orders'], 'Sales → Orders, filter Sales Orders and Order Date in the month', int)}
       ${row('Order value, with VAT', so.odooScreens && so.odooScreens.amount_total, undefined, 'Sales → Orders, sum of the Total column')}
-      ${row('Order value, before VAT', so.odooScreens && so.odooScreens.amount_untaxed, D['Order value'], 'Sales → Reporting → Sales, measure Untaxed Total')}
+      ${row('Sales: before VAT, without shipping and services', so.sales ?? null, D['Order value'], 'Odoo\'s Sales dashboard (All Sales), Sales tile')}
+      ${row('Shipping and services', so.services ?? null, undefined, 'Odoo\'s Sales dashboard: Shipping and services, not in the sales')}
+      ${row('Order value, before VAT', so.odooScreens && so.odooScreens.amount_untaxed, undefined, 'Sales → Reporting → Sales, measure Untaxed Total')}
       ${row('Invoiced, with VAT (minus credit notes)', iv.net && iv.net.amount_total_signed, undefined, 'Invoicing → Customers → Invoices, Posted, Invoice Date in the month, sum of Total')}
       ${row('Invoiced, before VAT (minus credit notes)', iv.net && iv.net.amount_untaxed_signed, D['Invoiced'], 'Invoicing → Reporting → Invoice Analysis, Untaxed Total')}
       ${row('Credit notes', iv.creditNotes && iv.creditNotes.amount_total_signed, undefined, 'Invoicing → Customers → Credit Notes')}
