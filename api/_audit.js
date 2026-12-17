@@ -4,7 +4,7 @@
  * and official totals (sales orders, invoices, income in the books) computed several ways:
  * with and without VAT, day edges in UTC (what the dashboard uses) and in Cairo time (what Odoo screens use),
  * the login's own company only and all its companies. */
-import { call } from './_odoo.js';
+import { call, fieldsOf } from './_odoo.js';
 
 const n0 = (v) => (typeof v === 'number' && isFinite(v) ? v : 0);
 const r2 = (v) => Math.round(n0(v) * 100) / 100;
@@ -42,14 +42,19 @@ export async function audit(cfg, q) {
   // who the dashboard is in Odoo
   const ver = await call(cfg, 'ir.module.module', 'search_read', [[['name', '=', 'base']]], { fields: ['latest_version'], limit: 1 }).catch(() => []);
   out.odoo.version = ver[0] ? ver[0].latest_version : '';
-  const me = (await call(cfg, 'res.users', 'search_read', [[['login', '=', cfg.login]]], { fields: ['name', 'company_id', 'company_ids', 'tz', 'groups_id', 'group_ids'], limit: 1, context: { active_test: false } }))[0] || {};
+  // field names differ between Odoo versions (groups_id became group_ids in 19): ask only for the ones that exist
+  const uf = await fieldsOf(cfg, 'res.users').catch(() => null);
+  const want = ['name', 'company_id', 'company_ids', 'tz', 'groups_id', 'group_ids', 'all_group_ids'].filter((f) => !uf || uf.has(f));
+  let me = {};
+  try { me = (await call(cfg, 'res.users', 'search_read', [[['login', '=', cfg.login]]], { fields: want, limit: 1, context: { active_test: false } }))[0] || {}; }
+  catch (e) { out.notes.push('Login details: ' + String(e.message || e).slice(0, 160)); }
   const companyIds = me.company_ids || [];
   out.odoo.user = me.name || '';
   out.odoo.tz = me.tz || '(not set: Odoo uses UTC for this login)';
   out.odoo.company = nm(me.company_id);
   const comps = companyIds.length ? await call(cfg, 'res.company', 'read', [companyIds, ['name']], { context: { allowed_company_ids: companyIds } }).catch(() => []) : [];
   out.odoo.companies = comps.map((c) => c.name);
-  const gids = me.groups_id || me.group_ids || [];
+  const gids = me.all_group_ids || me.groups_id || me.group_ids || [];
   if (gids.length) {
     const groups = await call(cfg, 'res.groups', 'read', [gids, ['full_name', 'name']]).catch(() => []);
     out.odoo.groups = groups.map((g) => g.full_name || g.name).filter((g) => /sales|account|invoic|inventory|purchase|employee|admin|settings|multi/i.test(g)).sort();
@@ -59,10 +64,11 @@ export async function audit(cfg, q) {
   // Sales orders: confirmed, by order date
   const soDom = (a, b) => [['state', 'in', ['sale', 'done']], ['date_order', '>=', a], ['date_order', '<=', b]];
   const soF = ['amount_untaxed', 'amount_total'];
+  const safe = (p, what) => p.catch((e) => { out.notes.push(what + ': ' + String(e.message || e).slice(0, 160)); return null; });
   const [soUtc, soCairo, soAll] = await Promise.all([
-    agg(cfg, 'sale.order', soDom(from + ' 00:00:00', to + ' 23:59:59'), soF),
-    agg(cfg, 'sale.order', soDom(cairoStart(from), cairoEnd(to)), soF),
-    agg(cfg, 'sale.order', soDom(cairoStart(from), cairoEnd(to)), soF, allCtx),
+    safe(agg(cfg, 'sale.order', soDom(from + ' 00:00:00', to + ' 23:59:59'), soF), 'Sales orders'),
+    safe(agg(cfg, 'sale.order', soDom(cairoStart(from), cairoEnd(to)), soF), 'Sales orders'),
+    safe(agg(cfg, 'sale.order', soDom(cairoStart(from), cairoEnd(to)), soF, allCtx), 'Sales orders, all companies'),
   ]);
   out.salesOrders = { dashboardWay: soUtc, odooScreens: soCairo, allCompanies: soAll };
 
@@ -70,12 +76,12 @@ export async function audit(cfg, q) {
   const invF = ['amount_untaxed_signed', 'amount_total_signed', 'amount_residual_signed'];
   const invDom = (types) => [['move_type', 'in', types], ['state', '=', 'posted'], ['invoice_date', '>=', from], ['invoice_date', '<=', to]];
   const [inv, refunds, invAll, drafts] = await Promise.all([
-    agg(cfg, 'account.move', invDom(['out_invoice']), invF),
-    agg(cfg, 'account.move', invDom(['out_refund']), invF),
-    agg(cfg, 'account.move', invDom(['out_invoice', 'out_refund']), invF, allCtx),
-    agg(cfg, 'account.move', [['move_type', 'in', ['out_invoice', 'out_refund']], ['state', '=', 'draft'], ['invoice_date', '>=', from], ['invoice_date', '<=', to]], invF),
+    safe(agg(cfg, 'account.move', invDom(['out_invoice']), invF), 'Invoices'),
+    safe(agg(cfg, 'account.move', invDom(['out_refund']), invF), 'Credit notes'),
+    safe(agg(cfg, 'account.move', invDom(['out_invoice', 'out_refund']), invF, allCtx), 'Invoices, all companies'),
+    safe(agg(cfg, 'account.move', [['move_type', 'in', ['out_invoice', 'out_refund']], ['state', '=', 'draft'], ['invoice_date', '>=', from], ['invoice_date', '<=', to]], invF), 'Draft invoices'),
   ]);
-  out.invoices = { invoices: inv, creditNotes: refunds, net: { count: inv.count + refunds.count, amount_untaxed_signed: r2(inv.amount_untaxed_signed + refunds.amount_untaxed_signed), amount_total_signed: r2(inv.amount_total_signed + refunds.amount_total_signed) }, allCompanies: invAll, drafts };
+  out.invoices = { invoices: inv, creditNotes: refunds, net: inv && refunds ? { count: inv.count + refunds.count, amount_untaxed_signed: r2(inv.amount_untaxed_signed + refunds.amount_untaxed_signed), amount_total_signed: r2(inv.amount_total_signed + refunds.amount_total_signed) } : null, allCompanies: invAll, drafts };
 
   // The books: income and expense accounts in the period (what the P&L shows)
   try {
