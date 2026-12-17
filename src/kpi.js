@@ -209,7 +209,10 @@ export function kpiPage(sec, view) {
   RAW = sec.raw; if (!RAW) return '<div class="empty"><b>Nothing to show</b></div>';
   const v = VIEWS[view] ? view : 'today'; if (S.lastView !== v) { S.page = 0; S.lastView = v; }
   const people = (RAW.people || []).filter((p) => p.rep >= 0);
-  const reps = seg('rep', S.rep, [['', 'Everyone'], ...people.map((p) => [String(p.rep), p.name])]);
+  // every salesperson in Odoo, not only those in the commercial plan (back-office logins left out)
+  const inPlan = new Set(people.map((p) => p.rep)), NOT_SALES = /finance|inventory|warehouse|stock|shared login|account|admin|odoobot|manager$/i;
+  const others = (RAW.reps || []).map((n, i) => [i, n]).filter(([i, n]) => !inPlan.has(i) && n && !NOT_SALES.test(n)).sort((a, b) => a[1].localeCompare(b[1]));
+  const reps = seg('rep', S.rep, [['', 'Everyone'], ...people.map((p) => [String(p.rep), p.name]), ...others.map(([i, n]) => [String(i), n])]);
   const teamSeg = v === 'team' ? seg('tp', S.tp, [['month', 'This month'], ['week', 'This week']]) : '';
   const body = v === 'cust' ? custView() : v === 'money' ? moneyView() : v === 'team' ? (S.tp === 'week' ? weekView() : monthView()) : todayStrip() + planView();
   return `<div class="rvw kpw"><p class="kp-lead">${e(VIEWS[v][1])}</p>
