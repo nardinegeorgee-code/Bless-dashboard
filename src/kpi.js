@@ -6,7 +6,7 @@ import { KRULES, customers, planOf, missing, scorecard, month, weekStart, addD, 
 let H = { money: (v) => String(Math.round(v)), esc: (s) => String(s ?? ''), rerender: () => {} };
 export function initKpi(h) { H = { ...H, ...h }; }
 
-const S = { tp: 'month', lastView: '', rep: '', day: '', week: '', cf: 'all', q: '', page: 0, missAll: false, open: null };
+const S = { tp: 'month', lastView: '', rep: '', day: '', week: '', cf: 'all', q: '', page: 0, missAll: false, open: null, cell: null };
 let RAW = null, CUST = null;
 
 /* ---------- formatting ---------- */
@@ -92,16 +92,63 @@ function weekView() {
     `<div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Salesperson</th><th class="num">Orders</th><th class="num">From visits</th><th class="num">Invoiced</th><th class="num">Collected</th><th class="num">Customers who ordered</th><th class="num">New customers</th></tr></thead><tbody>${lag}</tbody></table></div>`)}`;
 }
 
+/** A number in the month tables that opens the list behind it. */
+const cl = (r, k, html) => `<button class="kp-cell${S.cell && S.cell.rep === r.rep && S.cell.k === k ? ' on' : ''}" data-kp="cell" data-v="${r.rep}|${k}" title="See the details">${html}</button>`;
+const CELL = {
+  inv: 'Invoiced this month', collected: 'Collected this month', proven: 'Visits this month', buyers: 'Customers who ordered this month', coverage: 'Class coverage: visits against what each class needs',
+  pen: 'Our products: share of our 30 best sellers each customer carries', reorder: "Reorder rate: last month's buyers", late: 'Late to reorder', close: 'Close to the next slab', up: 'Moved up a slab', newC: 'New customers this month',
+};
+function cellDetail(C) {
+  const c0 = S.cell; if (!c0) return '';
+  const r = c0.rep, k = c0.k, ms = RAW.mStart, T = RAW.today, name = r >= 0 ? (((RAW.people || []).find((p) => p.rep === r) || {}).name || RAW.reps[r] || '') : '';
+  const mine = C.filter((c) => c.rep === r), cust = (ci) => C[ci] || { n: 'Unknown', i: -1 };
+  const row = (c, cells) => `<tr class="kp-row" ${c.i >= 0 ? `data-kp="open" data-v="${c.i}|0" title="Open the customer"` : ''}><td><b>${e(c.n)}</b><div class="muted kp-s">${[c.cls ? 'Class ' + c.cls : '', c.city].filter(Boolean).map(e).join(' · ')}</div></td>${cells.map((x) => `<td class="${typeof x === 'number' || /^[\d.,%−-]/.test(String(x)) ? 'num' : ''}">${x}</td>`).join('')}</tr>`;
+  const table = (head, rows, total) => rows.length ? `<div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Customer</th>${head.map((h) => `<th${/Amount|Visits|Days|Share|Products|Gap|Orders|Paid|Invoiced/.test(h) ? ' class="num"' : ''}>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody>${total || ''}</table></div>` : '<p class="muted">Nothing to show.</p>';
+  let body = '';
+  if (k === 'inv') {
+    const by = new Map(); for (const [d, rr, ci, net] of RAW.inv) if (rr === r && d >= ms && d <= T) { const x = by.get(ci) || { ci, n: 0, v: 0, last: '' }; x.n++; x.v += net; if (d > x.last) x.last = d; by.set(ci, x); }
+    const list = [...by.values()].sort((a, b) => b.v - a.v);
+    body = table(['Invoices', 'Last invoice', 'Invoiced'], list.map((x) => row(cust(x.ci), [int(x.n), e(fDay(x.last)), M(x.v)])), `<tfoot><tr><td><b>Total</b></td><td class="num">${int(list.reduce((a, x) => a + x.n, 0))}</td><td></td><td class="num"><b>${M(list.reduce((a, x) => a + x.v, 0))}</b></td></tr></tfoot>`);
+  } else if (k === 'collected') {
+    const list = RAW.pay.filter(([d, ci]) => d >= ms && d <= T && C[ci] && C[ci].rep === r).sort((a, b) => (a[0] < b[0] ? 1 : -1));
+    body = table(['Date', 'Paid'], list.map(([d, ci, a]) => row(cust(ci), [e(fDay(d)), M(a)])), `<tfoot><tr><td><b>Total</b></td><td></td><td class="num"><b>${M(list.reduce((a, x) => a + x[2], 0))}</b></td></tr></tfoot>`);
+  } else if (k === 'proven') {
+    const list = RAW.visits.filter(([d, rr, , st]) => rr === r && d >= ms && d <= T && st === 2).sort((a, b) => (a[0] < b[0] ? 1 : -1));
+    body = table(['Date', 'Proven', 'Order', 'Amount'], list.map(([d, , ci, , ord, amt, loc]) => { const c = cust(ci), pr = loc && c.proven; return row(c, [e(fDay(d)), pr ? '<span class="kp-tag good">Proven</span>' : `<span class="kp-tag bad">${!loc ? 'No good location' : 'Shop has no page link or phone'}</span>`, ord ? 'Yes' : '–', ord ? M(amt) : '–']); }));
+    const planned = RAW.visits.filter(([d, rr, , st]) => rr === r && d >= ms && d <= T && st !== 2).length;
+    if (planned) body += `<p class="rv-note">${int(planned)} more visits were planned this month but not marked done.</p>`;
+  } else if (k === 'buyers') {
+    const by = new Map(); for (const [d, rr, ci, net] of RAW.orders) if (rr === r && d >= ms && d <= T) { const x = by.get(ci) || { ci, n: 0, v: 0, last: '' }; x.n++; x.v += net; if (d > x.last) x.last = d; by.set(ci, x); }
+    body = table(['Orders', 'Last order', 'Amount'], [...by.values()].sort((a, b) => b.v - a.v).map((x) => row(cust(x.ci), [int(x.n), e(fDay(x.last)), M(x.v)])));
+  } else if (k === 'coverage') {
+    body = table(['Class', 'Visits done', 'Visits needed', 'Left'], mine.filter((c) => c.cap).sort((a, b) => (b.cap - Math.min(b.done, b.cap)) - (a.cap - Math.min(a.done, a.cap))).map((c) => row(c, [e(c.cls), int(c.done), int(c.cap), c.done >= c.cap ? '<span class="kp-tag good">Done</span>' : int(c.cap - c.done)])));
+  } else if (k === 'pen') {
+    body = table(['Products', 'Share of our 30 best sellers'], mine.filter((c) => c.skus && c.skus.length && c.pen !== null).sort((a, b) => a.pen - b.pen).map((c) => row(c, [int(c.skus.length), pc(c.pen)])));
+  } else if (k === 'reorder') {
+    body = table(['Ordered again this month', 'Orders this month'], mine.filter((c) => c.orderedPM).sort((a, b) => a.ordersM - b.ordersM).map((c) => row(c, [c.ordersM ? '<span class="kp-tag good">Yes</span>' : '<span class="kp-tag bad">Not yet</span>', int(c.ordersM)])));
+  } else if (k === 'late') {
+    body = table(['Last order', 'Usually every', 'Days since'], mine.filter((c) => c.reorder === 'Late').sort((a, b) => b.since - a.since).map((c) => row(c, [e(fDay(c.last)), c.gap ? int(c.gap) + ' days' : '–', int(c.since)])));
+  } else if (k === 'close' || k === 'up') {
+    const list = mine.filter((c) => c.slab && (k === 'close' ? c.slab.close && c.slab.gap > 0 : c.slab.up));
+    body = k === 'close' ? table(['Slab now', 'Next slab from', 'Gap to next slab'], list.sort((a, b) => a.slab.gap - b.slab.gap).map((c) => row(c, [c.slab.now >= 0 ? 'Slab ' + (c.slab.now + 1) : 'None', M(c.slab.nextFrom), M(c.slab.gap)])))
+      : table(['Last month', 'This month', 'Bought this month'], list.map((c) => row(c, [c.slab.prev >= 0 ? 'Slab ' + (c.slab.prev + 1) : 'None', 'Slab ' + (c.slab.now + 1), M(c.grossM)])));
+  } else if (k === 'newC') {
+    body = table(['First order'], mine.filter((c) => c.first && c.first >= ms && c.first <= T).sort((a, b) => (a.first < b.first ? 1 : -1)).map((c) => row(c, [e(fDay(c.first))])));
+  }
+  return `<div id="kp-cell">${card(`${name}: ${CELL[k] || ''}`, 'Click a customer to open everything about them.', body + '<div class="rv-tools"><button class="btn sm" data-kp="cell" data-v="">Close</button></div>')}</div>`;
+}
+
 function monthView() {
   const C = data(), mo = month(RAW, C), list = mo.rows.filter((r) => S.rep === '' || r.rep === +S.rep), t = mo.team;
   const tiles = `<div class="rv-tiles sm">${tile('Invoiced so far', M(t.inv), t.target ? pc(t.achieved) + ' of ' + M(t.target) : '', paceCls[t.pace] === 'kp-bad' ? 'kp-tb' : '')}${tile('Pace', e(t.pace || '–'), pc(mo.share) + ' of the working month gone')}${tile('Month end at this pace', M(t.projected), t.target ? pc(t.projected / t.target) + ' of target' : '')}${tile('Collected', M(t.collected), 'should collect ' + M(t.collectGoal))}${tile('Overdue now', M(t.overdue), 'owed past due date', t.overdue ? 'kp-tb' : '')}</div>`;
-  const res = list.map((r) => `<tr><td><b>${e(r.name)}</b>${r.other ? ' <span class="muted kp-s">(not in the plan)</span>' : ''}${r.unmatched ? '<div class="kp-note">No Odoo salesperson matched: pick their Odoo name on the Sales plan page</div>' : ''}</td><td class="num">${r.target ? M(r.target) : '–'}</td><td class="num">${M(r.inv)}</td><td class="num">${pc(r.achieved)}</td><td><span class="kp-tag ${(paceCls[r.pace] || '').replace('kp-', '')}">${e(r.pace || '–')}</span></td><td class="num">${M(r.projected)}</td><td class="num">${r.target ? M(r.perDay) : '–'}</td><td class="num">${M(r.collected)}</td><td class="num ${tone(r.cashRatio, 0.9, 0.7)}">${pc(r.cashRatio)}</td></tr>`).join('');
-  const drv = list.map((r) => `<tr><td><b>${e(r.name)}</b></td><td class="num ${tone(r.vPace, 1, 0.8)}">${int(r.proven)}${r.vGoal ? ' / ' + int(r.vGoal) : ''}</td><td class="num ${tone(r.uGoal ? r.buyers / r.uGoal : null, 1, 0.7)}">${int(r.buyers)}${r.uGoal ? ' / ' + r.uGoal : ''}</td><td class="num ${tone(r.coverage, mo.share * 0.9, mo.share * 0.6)}">${pc(r.coverage)}</td><td class="num ${tone(r.pen, 0.5, KRULES.lowPen)}">${pc(r.pen)}</td><td class="num ${tone(r.reorderRate, 0.8 * mo.share, 0.5 * mo.share)}">${pc(r.reorderRate)}</td><td class="num ${r.late ? 'kp-bad' : ''}">${int(r.late)}</td><td class="num">${int(r.close)}</td><td class="num">${int(r.up)}</td><td class="num">${int(r.newC)}${r.newGoal ? ' / ' + r.newGoal : ''}</td></tr>`).join('');
+  const res = list.map((r) => `<tr><td><b>${e(r.name)}</b>${r.other ? ' <span class="muted kp-s">(not in the plan)</span>' : ''}${r.unmatched ? '<div class="kp-note">No Odoo salesperson matched: pick their Odoo name on the Sales plan page</div>' : ''}</td><td class="num">${r.target ? M(r.target) : '–'}</td><td class="num">${cl(r, 'inv', M(r.inv))}</td><td class="num">${pc(r.achieved)}</td><td><span class="kp-tag ${(paceCls[r.pace] || '').replace('kp-', '')}">${e(r.pace || '–')}</span></td><td class="num">${M(r.projected)}</td><td class="num">${r.target ? M(r.perDay) : '–'}</td><td class="num">${cl(r, 'collected', M(r.collected))}</td><td class="num ${tone(r.cashRatio, 0.9, 0.7)}">${pc(r.cashRatio)}</td></tr>`).join('');
+  const drv = list.map((r) => `<tr><td><b>${e(r.name)}</b></td><td class="num ${tone(r.vPace, 1, 0.8)}">${cl(r, 'proven', int(r.proven) + (r.vGoal ? ' / ' + int(r.vGoal) : ''))}</td><td class="num ${tone(r.uGoal ? r.buyers / r.uGoal : null, 1, 0.7)}">${cl(r, 'buyers', int(r.buyers) + (r.uGoal ? ' / ' + r.uGoal : ''))}</td><td class="num ${tone(r.coverage, mo.share * 0.9, mo.share * 0.6)}">${cl(r, 'coverage', pc(r.coverage))}</td><td class="num ${tone(r.pen, 0.5, KRULES.lowPen)}">${cl(r, 'pen', pc(r.pen))}</td><td class="num ${tone(r.reorderRate, 0.8 * mo.share, 0.5 * mo.share)}">${cl(r, 'reorder', pc(r.reorderRate))}</td><td class="num ${r.late ? 'kp-bad' : ''}">${cl(r, 'late', int(r.late))}</td><td class="num">${cl(r, 'close', int(r.close))}</td><td class="num">${cl(r, 'up', int(r.up))}</td><td class="num">${cl(r, 'newC', int(r.newC) + (r.newGoal ? ' / ' + r.newGoal : ''))}</td></tr>`).join('');
   return `${tiles}
   ${card('Results', `Measured on <b>invoiced before VAT</b>, the same as the Live tracker. <b>Pace</b> compares what is invoiced with how much of the working month has gone (${mo.wdDone} of ${mo.wdAll} days, Fridays off): Ahead, On track, Behind or At risk. <b>Cash vs invoiced</b> adds VAT to invoiced so the two compare fairly.`,
     `<div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Salesperson</th><th class="num">Target</th><th class="num">Invoiced</th><th class="num">Achieved</th><th>Pace</th><th class="num">Month end at this pace</th><th class="num">Needed a day</th><th class="num">Collected</th><th class="num">Cash vs invoiced</th></tr></thead><tbody>${res}</tbody></table></div>`)}
   ${card('What is driving the results', `<b>Proven visits</b> against the Sales plan goal. <b>Customers who ordered</b> against the goal of different customers. <b>Class coverage</b>: visits made against what each class needs (A ${RAW.caps.A}, B ${RAW.caps.B}, C ${RAW.caps.C} a month). <b>Our products</b>: average share of our 30 best sellers each active customer carries. <b>Reorder rate</b>: last month's buyers who ordered again this month. <b>Slabs</b>: traders close to the next slab, and traders who moved up a slab against last month.`,
-    `<div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Salesperson</th><th class="num">Proven visits</th><th class="num">Customers who ordered</th><th class="num">Class coverage</th><th class="num">Our products</th><th class="num">Reorder rate</th><th class="num">Late to reorder</th><th class="num">Close to a slab</th><th class="num">Moved up a slab</th><th class="num">New customers</th></tr></thead><tbody>${drv}</tbody></table></div>`)}`;
+    `<div class="tablewrap"><table class="dt kp-t"><thead><tr><th>Salesperson</th><th class="num">Proven visits</th><th class="num">Customers who ordered</th><th class="num">Class coverage</th><th class="num">Our products</th><th class="num">Reorder rate</th><th class="num">Late to reorder</th><th class="num">Close to a slab</th><th class="num">Moved up a slab</th><th class="num">New customers</th></tr></thead><tbody>${drv}</tbody></table></div>`)}
+  ${cellDetail(C)}`;
 }
 
 function howView() {
@@ -231,6 +278,7 @@ document.addEventListener('click', (ev) => {
   else if (a === 'cf') { S.cf = v; S.page = 0; }
   else if (a === 'page') S.page = +v;
   else if (a === 'missAll') S.missAll = !S.missAll;
+  else if (a === 'cell') { if (!v) S.cell = null; else { const [rr, k] = v.split('|'); S.cell = S.cell && S.cell.rep === +rr && S.cell.k === k ? null : { rep: +rr, k }; } H.rerender(); if (S.cell) setTimeout(() => { const el = document.getElementById('kp-cell'); el && el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 30); return; }
   else if (a === 'open') S.open = v;
   else if (a === 'close') S.open = null;
   else return;
