@@ -3120,3 +3120,4 @@ body{margin:0}
 .wp-bca{display:flex;gap:4px;align-items:center;margin-top:2px}.wp-bca select{width:auto;padding:2px 6px;font-size:.8rem}
 .wp-cadd2{align-self:flex-start}
 .wp-flash{animation:wpFlash 1.6s ease-out}@keyframes wpFlash{0%{box-shadow:0 0 0 4px var(--accent)}100%{box-shadow:none}}
+.wp-code{white-space:pre;overflow:auto;max-height:360px;font-size:.74rem;background:var(--surface-2);padding:12px;border-radius:10px;direction:ltr;text-align:left}

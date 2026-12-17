@@ -53,6 +53,9 @@ function ensure() {
       await q`ALTER TABLE wp_visits ADD COLUMN IF NOT EXISTS res_at BIGINT`;
       await q`ALTER TABLE wp_comments ADD COLUMN IF NOT EXISTS day DATE`;
       await q`ALTER TABLE wp_weeks ADD COLUMN IF NOT EXISTS example BOOLEAN NOT NULL DEFAULT false`;
+      // the Google Form: a secret key the form's script sends, and a log of what came in
+      await q`CREATE TABLE IF NOT EXISTS wp_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`;
+      await q`CREATE TABLE IF NOT EXISTS wp_form_log (id BIGSERIAL PRIMARY KEY, at BIGINT NOT NULL, name TEXT, customer TEXT, day TEXT, ok BOOLEAN NOT NULL, message TEXT)`;
       await q`CREATE TABLE IF NOT EXISTS wp_managers (manager_id TEXT NOT NULL, rep_id TEXT NOT NULL, PRIMARY KEY (manager_id, rep_id))`;
       await q`CREATE TABLE IF NOT EXISTS track_links (user_id TEXT PRIMARY KEY, odoo_name TEXT NOT NULL DEFAULT '', consent_at BIGINT)`;
     })();
@@ -237,9 +240,63 @@ async function makeExamples(q, admin) {
   return made;
 }
 
+/* ---------- the Google Form (salespeople plan outside the Hub) ---------- */
+const GOAL_AR = { 'إعادة الطلب': 'reorder', 'تحصيل المستحقات': 'collect', 'الوصول للشريحة التالية': 'slab', 'إضافة منتجات جديدة': 'products', 'أول طلبية': 'first', 'استرجاع العميل': 'winback', 'متابعة وتواصل': 'relation', 'أخرى': 'other' };
+async function formKey(q, renew) {
+  let k = (await q`SELECT value FROM wp_settings WHERE key = 'form_key'`)[0];
+  if (!k || renew) {
+    const { randomBytes } = await import('node:crypto'); const v = randomBytes(24).toString('hex');
+    await q`INSERT INTO wp_settings (key, value) VALUES ('form_key', ${v}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`; return v;
+  }
+  return k.value;
+}
+async function formLists(q) {
+  const names = (await people(q)).filter((x) => PLANNERS.includes(x.role)).map((x) => x.username).sort((a, b) => a.localeCompare(b));
+  const c = odooConfig(); let zones = [];
+  if (!c.missing.length) zones = (await sr(c, 'bless.zone', [], ['name'], { limit: 400 }).catch(() => [])).map((z) => z.name).filter(Boolean).sort((a, b) => a.localeCompare(b));
+  return { names, zones, goals: Object.keys(GOAL_AR) };
+}
+/** One answer of the Google Form = one visit in that person's week. No Hub login: the script sends the secret key. */
+async function formAnswer(q, req, res) {
+  const { timingSafeEqual } = await import('node:crypto');
+  const b = req.method === 'POST' ? req.body || {} : {}, given = String((req.method === 'POST' ? b.key : req.query.key) || ''), key = await formKey(q, false);
+  const same = given.length === key.length && timingSafeEqual(Buffer.from(given), Buffer.from(key));
+  if (!same) throw new HttpError(403, 'Wrong form key. Make a new copy of the script from Weekly plans › Settings.');
+  if (req.method === 'GET') return res.json(await formLists(q));
+  const now = Date.now(), name = txt(b.name, 60), day = String(b.day || '').slice(0, 10), customer = txt(b.customer, 160);
+  const fail = async (msg, st = 400) => { await q`INSERT INTO wp_form_log (at, name, customer, day, ok, message) VALUES (${now}, ${name}, ${customer}, ${day}, false, ${msg})`; throw new HttpError(st, msg); };
+  const who = (await people(q)).find((x) => PLANNERS.includes(x.role) && x.username.trim().toLowerCase() === name.toLowerCase());
+  if (!who) await fail(`“${name}” is not a salesperson or district manager in the Hub.`);
+  if (!isDay(day) || new Date(day + 'T00:00:00Z').getUTCDay() === 5) await fail('Pick a working day (not a Friday).');
+  if (!customer) await fail('Write the customer.');
+  const week = weekOf(day), w = await weekRow(q, who.id, week, true);
+  if (w.status === 'approved') await fail(`The plan for the week of ${wDay(week)} is already approved: ask the district manager to add this visit.`);
+  // find the customer in Odoo: the exact name first, then the only close one
+  let p = { id: null, name: customer, city: '', zone: '', cls: '' };
+  const c = odooConfig();
+  if (!c.missing.length) {
+    const got = await sr(c, 'res.partner', [['name', 'ilike', customer]], ['display_name', 'city', 'bless_zone_id', 'bless_class'], { limit: 6 }).catch(() => []);
+    const hit = got.find((x) => String(x.display_name).trim().toLowerCase() === customer.toLowerCase()) || (got.length === 1 ? got[0] : null);
+    if (hit) p = { id: hit.id, name: hit.display_name, city: hit.city || '', zone: nm(hit.bless_zone_id), cls: hit.bless_class ? String(hit.bless_class).toUpperCase() : '' };
+  }
+  const goals = (Array.isArray(b.goals) ? b.goals : String(b.goals || '').split(',')).map((g) => GOAL_AR[String(g).trim()] || String(g).trim()).filter((g) => OBJECTIVES.includes(g));
+  const area = txt(b.area, 80) || p.zone || p.city;
+  const row = (await q`INSERT INTO wp_visits (week_id, user_id, day, partner_id, partner, city, zone, cls, objective, exp_order, exp_collect, products, note, created_by, updated_by, created_at, updated_at)
+    VALUES (${w.id}, ${who.id}, ${day}, ${p.id}, ${p.name}, ${p.city}, ${area}, ${p.cls}, ${[...new Set(goals)].join(',') || 'other'}, ${money(b.expOrder)}, ${money(b.expCollect)}, ${txt(b.products, 400)}, ${txt(b.note, 1000)}, ${who.id}, ${who.id}, ${now}, ${now}) RETURNING id`)[0];
+  if (w.status !== 'draft') await logIt(q, w.id, who, `${who.username} added a visit to ${p.name} on ${wDay(day)} (Google Form)`);
+  let submitted = false;
+  if (/^(yes|نعم|y|true)/i.test(String(b.send || '').trim()) && w.status !== 'submitted') {
+    await q`UPDATE wp_weeks SET status = 'submitted', submitted_at = ${now}, updated_at = ${now} WHERE id = ${w.id}`;
+    await logIt(q, w.id, who, `${who.username} submitted the plan (Google Form)${now > dueOf(week) ? ' (after the Thursday deadline)' : ''}`); submitted = true;
+  } else await q`UPDATE wp_weeks SET updated_at = ${now} WHERE id = ${w.id}`;
+  await q`INSERT INTO wp_form_log (at, name, customer, day, ok, message) VALUES (${now}, ${who.username}, ${p.name}, ${day}, true, ${(p.id ? 'Found in Odoo' : 'Not found in Odoo: saved as written') + (submitted ? ' · week sent for approval' : '')})`;
+  return res.json({ ok: true, visit: Number(row.id), matched: !!p.id, submitted });
+}
+
 /* ---------- the API ---------- */
 export async function weekplanApi(req, res) {
   await ensure();
+  if (req.query.wp === 'form') return formAnswer(db(), req, res); // the Google Form's script: key, no Hub login
   const u = await requireUser(req), q = db(), what = String(req.query.wp);
   const links = async () => new Map((await q`SELECT user_id, odoo_name FROM track_links`).map((r) => [r.user_id, r.odoo_name]));
 
@@ -302,6 +359,11 @@ export async function weekplanApi(req, res) {
         backs: bs.map((b) => [Number(b.week_id), b.user_id, Number(b.at)]),
       });
     }
+    if (what === 'formsetup') {
+      if (!isSA(u)) throw new HttpError(403, 'Only the Super Admin can do that.');
+      const log = (await q`SELECT * FROM wp_form_log ORDER BY at DESC LIMIT 25`).map((l) => ({ at: Number(l.at), name: l.name, customer: l.customer, day: l.day, ok: l.ok, message: l.message }));
+      return res.json({ key: await formKey(q, false), ...(await formLists(q)), log });
+    }
     if (what === 'cust') {
       const owner = String(req.query.user || u.id), r = await rights(q, u, owner); if (!r.see) throw new HttpError(403, 'You cannot see this plan.');
       const c = odooConfig(); if (c.missing.length) return res.json({ linked: false, list: [] });
@@ -332,6 +394,7 @@ export async function weekplanApi(req, res) {
     if (act === 'examples-clear') return res.json({ ok: true, removed: ex.length });
     return res.json({ ok: true, ...(await makeExamples(q, u)) });
   }
+  if (act === 'formkey') { if (!isSA(u)) throw new HttpError(403, 'Only the Super Admin can do that.'); return res.json({ ok: true, key: await formKey(q, true) }); }
   if (act === 'assign') {
     if (!isSA(u)) throw new HttpError(403, 'Only the Super Admin can do that.');
     const m = String(b.manager || ''), reps = (Array.isArray(b.reps) ? b.reps : []).map(String).slice(0, 200);
