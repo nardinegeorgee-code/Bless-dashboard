@@ -71,6 +71,17 @@ export async function audit(cfg, q) {
     safe(agg(cfg, 'sale.order', soDom(cairoStart(from), cairoEnd(to)), soF, allCtx), 'Sales orders, all companies'),
   ]);
   out.salesOrders = { dashboardWay: soUtc, odooScreens: soCairo, allCompanies: soAll };
+  // shipping and service lines, which Odoo's sales dashboard keeps out of "Sales"
+  try {
+    const lf = await fieldsOf(cfg, 'sale.order.line'), leaves = [];
+    if (lf.has('is_delivery')) leaves.push(['is_delivery', '=', true]);
+    if (lf.has('product_type')) leaves.push(['product_type', '=', 'service']);
+    if (leaves.length) {
+      const svc = await agg(cfg, 'sale.order.line', [['order_id.state', 'in', ['sale', 'done']], ['order_id.date_order', '>=', cairoStart(from)], ['order_id.date_order', '<=', cairoEnd(to)], ['price_subtotal', '>', 0], ...(leaves.length === 2 ? ['|', ...leaves] : leaves)], ['price_subtotal']);
+      out.salesOrders.services = svc.price_subtotal;
+      if (soCairo) out.salesOrders.sales = r2(soCairo.amount_untaxed - svc.price_subtotal);
+    }
+  } catch (e) { out.notes.push('Shipping and services: ' + String(e.message || e).slice(0, 160)); }
 
   // Customer invoices and credit notes (posted), by invoice date
   const invF = ['amount_untaxed_signed', 'amount_total_signed', 'amount_residual_signed'];

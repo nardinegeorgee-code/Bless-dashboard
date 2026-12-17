@@ -155,6 +155,25 @@ function build(tab, cfg, ctx) {
   const { month, s, e, ps, pe, today } = ctx;
   const memo = {};
   const once = (k, fn) => (memo[k] = memo[k] || fn());
+  /**
+   * Odoo's own sales dashboard leaves shipping and services out of "Sales" ("Shipping and services, not in the sales").
+   * Take the same lines out of each order's value: delivery lines and service products with a positive amount.
+   * Discount lines (negative) stay in, as they do in Odoo.
+   */
+  const stripSvc = async (...lists) => {
+    const all = [...new Set(lists.flat().filter((o) => o && o.id))];
+    if (!all.length) return;
+    const f = await fieldsOf(cfg, 'sale.order.line').catch(() => null), leaves = [];
+    if (f && f.has('is_delivery')) leaves.push(['is_delivery', '=', true]);
+    if (f && f.has('product_type')) leaves.push(['product_type', '=', 'service']);
+    if (!leaves.length) return;
+    const cond = leaves.length === 2 ? ['|', ...leaves] : leaves, by = new Map(), ids = [...new Set(all.map((o) => o.id))];
+    for (let i = 0; i < ids.length; i += 2000) {
+      const rows = await sr(cfg, 'sale.order.line', [['order_id', 'in', ids.slice(i, i + 2000)], ['price_subtotal', '>', 0], ...cond], ['order_id', 'price_subtotal'], { app: 'Sales' });
+      for (const r of rows) { const k = nid(r.order_id); by.set(k, (by.get(k) || 0) + n0(r.price_subtotal)); }
+    }
+    for (const o of all) { const v = by.get(o.id); if (v) { o.amount_untaxed = n0(o.amount_untaxed) - v; o.services = v; } }
+  };
 
   if (tab === 'growth') return growthSections(cfg, ctx, { section });
   if (tab === 'review') return reviewSections(cfg, ctx, { section });
@@ -436,6 +455,7 @@ function build(tab, cfg, ctx) {
       const repFields = await repFieldsOf();
       const so = (a, b) => sr(cfg, 'sale.order', [['state', 'in', ['sale', 'done']], ['date_order', '>=', dt(a)], ['date_order', '<=', dtEnd(b)]], ['name', 'partner_id', 'amount_untaxed', 'date_order', ...repFields], { app: 'Sales', limit: 20000 });
       const [cur, prev, older, recv] = await Promise.all([so(s, e), so(ps, pe), sr(cfg, 'sale.order', [['state', 'in', ['sale', 'done']], ['date_order', '<', dt(s)]], ['partner_id'], { app: 'Sales', limit: 50000 }), invoices(['out_invoice'], [['payment_state', 'in', ['not_paid', 'partial']]])]);
+      await stripSvc(cur, prev);
       const ids = [...new Set([...cur, ...prev, ...older, ...recv].map((x) => nid(x.partner_id)).filter(Boolean))], top = new Map();
       for (let i = 0; i < ids.length; i += 500) { try { for (const g of await call(cfg, 'res.partner', 'read', [ids.slice(i, i + 500), ['commercial_partner_id']])) top.set(g.id, nm(g.commercial_partner_id)); } catch (err) { break; } }
       const who = (x) => top.get(nid(x.partner_id)) || nm(x.partner_id) || 'Unknown';
@@ -464,6 +484,7 @@ function build(tab, cfg, ctx) {
         sr(cfg, 'sale.order', [['state', 'in', ['sale', 'done']], ['date_order', '>=', dt(s)], ['date_order', '<=', dtEnd(e)]], ['name', 'partner_id', 'amount_untaxed', 'date_order', 'user_id'], { app: 'Sales', limit: 20000 }),
         sr(cfg, 'account.move', [['move_type', 'in', ['out_invoice', 'out_refund']], ['state', '=', 'posted'], ['invoice_date', '>=', s], ['invoice_date', '<=', e]], ['name', 'partner_id', 'move_type', 'invoice_date', 'invoice_date_due', 'amount_untaxed_signed', 'amount_total_signed', 'amount_residual', 'payment_state'], { app: 'Accounting', limit: 20000 }),
       ]);
+      await stripSvc(list);
       // Contacts of a company are counted under the company, so orders and invoices of the same customer meet.
       const ids = [...new Set([...list, ...inv].map((x) => nid(x.partner_id)).filter(Boolean))], top = new Map();
       for (let i = 0; i < ids.length; i += 500) { try { for (const g of await call(cfg, 'res.partner', 'read', [ids.slice(i, i + 500), ['commercial_partner_id']])) top.set(g.id, nm(g.commercial_partner_id)); } catch (err) { break; } }
@@ -482,6 +503,7 @@ function build(tab, cfg, ctx) {
     }, 'Click a customer to see each invoice and order. Orders and invoices of a company\'s contacts are counted together.'),
     section('cities', `Sales by city (${ctx.monthLabel})`, 'table', async () => {
       const list = await sr(cfg, 'sale.order', [['state', 'in', ['sale', 'done']], ['date_order', '>=', dt(s)], ['date_order', '<=', dtEnd(e)]], ['name', 'partner_id', 'partner_shipping_id', 'amount_untaxed'], { app: 'Sales', limit: 20000 });
+      await stripSvc(list);
       const addr = (o) => nid(o.partner_shipping_id) || nid(o.partner_id), pids = [...new Set(list.map(addr).filter(Boolean))], city = new Map();
       for (let i = 0; i < pids.length; i += 500) { try { for (const g of await call(cfg, 'res.partner', 'read', [pids.slice(i, i + 500), ['city', 'state_id']])) city.set(g.id, (g.city || '').trim() || nm(g.state_id) || 'Unknown'); } catch (err) { break; } }
       const total = sum(list, 'amount_untaxed');
@@ -652,6 +674,7 @@ function build(tab, cfg, ctx) {
         invoices(['out_invoice', 'out_refund'], [['invoice_date', '>=', s], ['invoice_date', '<=', e]]), invoices(['out_invoice', 'out_refund'], [['invoice_date', '>=', ps], ['invoice_date', '<=', pe]]),
         invoices(['out_invoice'], [['payment_state', 'in', ['not_paid', 'partial']]]),
       ]);
+      await stripSvc(cur, prev, quotes);
       const overdue = open.filter((m) => m.invoice_date_due && m.invoice_date_due < today);
       const total = sum(cur, 'amount_untaxed'), days = (d) => Math.max(0, Math.round((Date.parse(today) - Date.parse(d)) / 86400000));
       const rep = (o) => nm(o.user_id) || 'No salesperson';
@@ -663,7 +686,7 @@ function build(tab, cfg, ctx) {
       return { tiles: [
         tile('Confirmed orders', cur.length, 'int', { prev: (await so(ps, pe, ['sale', 'done'])).length, daily: daily(ctx, cur, prev, (o) => o.date_order, () => 1),
           breakdown: bd([{ l: 'Customers', v: byCust.length, f: 'int' }, { l: 'Average order', v: cur.length ? total / cur.length : 0, f: 'money' }], [COL.name('Order'), COL.str('customer', 'Customer'), COL.str('rep', 'Salesperson'), COL.str('date', 'Date'), COL.money('value', 'Value')], cur.slice().sort((a, b) => n0(b.amount_untaxed) - n0(a.amount_untaxed)).map((o) => ({ name: o.name, customer: nm(o.partner_id) || 'Unknown', rep: rep(o), date: String(o.date_order).slice(0, 10), value: n0(o.amount_untaxed) }))) }),
-        tile('Order value', total, 'money', { sub: 'before VAT, as in Odoo Sales Analysis', prev: sum(prev, 'amount_untaxed'), daily: daily(ctx, cur, prev, (o) => o.date_order, (o) => n0(o.amount_untaxed)),
+        tile('Order value', total, 'money', { sub: 'before VAT, without shipping and services, as in Odoo', prev: sum(prev, 'amount_untaxed'), daily: daily(ctx, cur, prev, (o) => o.date_order, (o) => n0(o.amount_untaxed)),
           breakdown: bd([{ l: 'Customers', v: byCust.length, f: 'int' }, { l: 'Orders', v: cur.length, f: 'int' }, { l: 'Average order', v: cur.length ? total / cur.length : 0, f: 'money' }], [COL.name('Customer'), COL.str('rep', 'Salesperson'), COL.int('orders', 'Orders'), COL.money('value', 'Order value'), COL.pct('share', 'Share')], byCust) }),
         tile('Open quotations', quotes.length, 'int', { sub: 'worth ' + Math.round(sum(quotes, 'amount_untaxed')).toLocaleString(), breakdown: bd([{ l: 'Total value', v: sum(quotes, 'amount_untaxed'), f: 'money' }], [COL.name('Quotation'), COL.str('customer', 'Customer'), COL.str('rep', 'Salesperson'), COL.str('date', 'Date'), COL.money('value', 'Value')], quotes.slice().sort((a, b) => n0(b.amount_untaxed) - n0(a.amount_untaxed)).map((o) => ({ name: o.name, customer: nm(o.partner_id) || 'Unknown', rep: rep(o), date: String(o.date_order).slice(0, 10), value: n0(o.amount_untaxed) }))) }),
         tile('Invoiced', sum(inv, amt), 'money', { sub: 'before VAT, minus credit notes', prev: sum(pinv, amt), daily: daily(ctx, inv, pinv, (m) => m.invoice_date, amt),
