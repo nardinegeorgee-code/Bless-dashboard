@@ -47,7 +47,7 @@ function draw() {
     const edge = so.dashboardWay && so.odooScreens && Math.abs(so.dashboardWay.amount_total - so.odooScreens.amount_total) > 1;
     const vat = so.odooScreens ? so.odooScreens.amount_total - so.odooScreens.amount_untaxed : 0;
     const findings = [
-      `<li><b>VAT.</b> The dashboard's order and invoice values <b>include VAT</b>. Odoo's Sales Analysis, Invoicing Analysis and P&amp;L show amounts <b>before VAT</b>. For ${e(label(C.month))} that is a difference of ${money(vat)} on orders alone. Compare "with VAT" here with the <i>Total</i> column of Odoo's Sales Orders list, and "before VAT" with Odoo's reports.</li>`,
+      `<li><b>VAT.</b> The dashboard's order and invoice values are <b>before VAT</b>, like Odoo's Sales Analysis, Invoice Analysis and Profit and Loss. Odoo's Sales Orders and Invoices <i>lists</i> show the Total <b>with VAT</b>, ${money(vat)} more on orders in ${e(label(C.month))}. What customers still owe stays with VAT, as Odoo's Amount Due.</li>`,
       edge ? `<li><b>Where a day starts.</b> Until today the dashboard cut days at midnight UTC (2 a.m. in Cairo). Odoo uses Cairo time. That moved ${money(Math.abs(so.dashboardWay.amount_total - so.odooScreens.amount_total))} of orders into the wrong month for ${e(label(C.month))}. <b>Fixed now</b>: the dashboard uses Cairo time.</li>` : '',
       multi ? `<li><b>Companies.</b> The dashboard's Odoo login has ${o.companies.length} companies (${o.companies.map(e).join(', ')}) and reads <b>${e(o.company)}</b>${allDiff ? `. With every company, orders would be ${money(so.allCompanies.amount_total)} instead of ${money(so.odooScreens.amount_total)}` : ''}. If you look at Odoo with more companies ticked, Odoo shows more.</li>` : '',
       iv.drafts && iv.drafts.count ? `<li><b>Draft invoices.</b> ${int(iv.drafts.count)} invoices dated in this month are still <b>draft</b> (${money(iv.drafts.amount_total_signed)}). Odoo's lists show them unless you filter "Posted"; the dashboard counts posted invoices only.</li>` : '',
@@ -59,16 +59,16 @@ function draw() {
     <section class="panel rv-card"><div class="rv-ch"><h2>${e(label(C.month))}: Odoo next to the dashboard</h2></div>
       <div class="tablewrap"><table class="dt"><thead><tr><th>Number</th><th class="num">Odoo says</th><th class="num">Dashboard shows</th><th class="num">Difference</th><th>Where to see it in Odoo</th></tr></thead><tbody>
       ${row('Confirmed sales orders', so.odooScreens && so.odooScreens.count, D['Confirmed orders'], 'Sales → Orders, filter Sales Orders and Order Date in the month', int)}
-      ${row('Order value, with VAT', so.odooScreens && so.odooScreens.amount_total, D['Order value'], 'Sales → Orders, sum of the Total column')}
-      ${row('Order value, before VAT', so.odooScreens && so.odooScreens.amount_untaxed, undefined, 'Sales → Reporting → Sales, measure Untaxed Total')}
-      ${row('Invoiced, with VAT (minus credit notes)', iv.net && iv.net.amount_total_signed, D['Invoiced'], 'Invoicing → Customers → Invoices, Posted, Invoice Date in the month, sum of Total')}
-      ${row('Invoiced, before VAT (minus credit notes)', iv.net && iv.net.amount_untaxed_signed, undefined, 'Invoicing → Reporting → Invoice Analysis, Untaxed Total')}
+      ${row('Order value, with VAT', so.odooScreens && so.odooScreens.amount_total, undefined, 'Sales → Orders, sum of the Total column')}
+      ${row('Order value, before VAT', so.odooScreens && so.odooScreens.amount_untaxed, D['Order value'], 'Sales → Reporting → Sales, measure Untaxed Total')}
+      ${row('Invoiced, with VAT (minus credit notes)', iv.net && iv.net.amount_total_signed, undefined, 'Invoicing → Customers → Invoices, Posted, Invoice Date in the month, sum of Total')}
+      ${row('Invoiced, before VAT (minus credit notes)', iv.net && iv.net.amount_untaxed_signed, D['Invoiced'], 'Invoicing → Reporting → Invoice Analysis, Untaxed Total')}
       ${row('Credit notes', iv.creditNotes && iv.creditNotes.amount_total_signed, undefined, 'Invoicing → Customers → Credit Notes')}
       ${row('Revenue in the books', bk.revenue, undefined, 'Accounting → Reporting → Profit and Loss, Operating Income')}
       ${row('Cost of sales in the books', bk.costOfSales, undefined, 'Profit and Loss, Cost of Revenue')}
       ${row('Expenses in the books', bk.expenses, undefined, 'Profit and Loss, Expenses')}
       </tbody></table></div>
-      <p class="rv-note">Odoo figures are Odoo's own totals for ${e((a.period || {}).from)} to ${e((a.period || {}).to)}, Cairo time, read just now. "Not shown" means the dashboard has no tile with that exact number; the Sales tab shows the with-VAT versions.</p></section>
+      <p class="rv-note">Odoo figures are Odoo's own totals for ${e((a.period || {}).from)} to ${e((a.period || {}).to)}, Cairo time, read just now. "Not shown" means the dashboard has no tile with that exact number; the Sales tab shows the before-VAT versions.</p></section>
     <div class="rv-two">
       <section class="panel rv-card"><div class="rv-ch"><h2>The Odoo the dashboard reads</h2></div><div class="ck-kv">
         <span>Address</span><b>${e(o.url)}</b><span>Database</span><b>${e(o.db)}</b><span>Login</span><b>${e(o.login)} (${e(o.user)})</b>
