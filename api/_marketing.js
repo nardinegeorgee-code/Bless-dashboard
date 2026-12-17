@@ -64,6 +64,12 @@ function ensure() {
 /* ---------- cleaning (pure) ---------- */
 const txt = (v, max = 300) => String(v ?? '').replace(/\r/g, '').trim().slice(0, max);
 const money = (v) => { const n = Number(String(v ?? '').replace(/[, ]/g, '')); return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0; };
+/** Hero products: a list (several allowed). Older plans have one `hero` text; both are kept in step (hero = the list joined). */
+export function cleanHeroes(d) {
+  const raw = Array.isArray(d.heroes) && d.heroes.length ? d.heroes : d.hero ? [d.hero] : [];
+  const seen = new Set();
+  return raw.map((x) => txt(x, 160)).filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase())).slice(0, 12);
+}
 const date = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : '');
 
 export function cleanItem(x) {
@@ -87,7 +93,8 @@ const kpi = (x) => { x = x && typeof x === 'object' ? x : {}; return { name: txt
 
 export function cleanMonth(d) {
   d = d && typeof d === 'object' ? d : {};
-  const out = { idea: txt(d.idea, 200), why: txt(d.why, 1500), hero: txt(d.hero, 160), heroWhy: txt(d.heroWhy, 600), occasion: txt(d.occasion, 160) };
+  const heroes = cleanHeroes(d);
+  const out = { idea: txt(d.idea, 200), why: txt(d.why, 1500), heroes, hero: heroes.join(', ').slice(0, 600), heroWhy: txt(d.heroWhy, 600), occasion: txt(d.occasion, 160) };
   for (const s of SECTIONS) out[s] = list(d[s], cleanItem, hasText);
   for (const s of Object.keys(d).filter((k) => SEC_KEY.test(k)).slice(0, 25)) { const l = list(d[s], cleanItem, hasText); if (l.length) out[s] = l; } // sections the Super Admin added
   out.alloc = {}; // budget per category: { plan, actual } typed by hand (else the items add up)
@@ -103,7 +110,8 @@ export function cleanMonth(d) {
 }
 export function cleanQuarter(d) {
   d = d && typeof d === 'object' ? d : {};
-  return { theme: txt(d.theme, 200), objective: txt(d.objective, 1500), hero: txt(d.hero, 160), budget: money(d.budget), kpis: list(d.kpis, kpi, hasName, 15), notes: txt(d.notes, 2000) };
+  const heroes = cleanHeroes(d);
+  return { theme: txt(d.theme, 200), objective: txt(d.objective, 1500), heroes, hero: heroes.join(', ').slice(0, 600), budget: money(d.budget), kpis: list(d.kpis, kpi, hasName, 15), notes: txt(d.notes, 2000) };
 }
 export function cleanYear(d) {
   d = d && typeof d === 'object' ? d : {};
@@ -129,9 +137,9 @@ export function copyPlan(src, now, by) {
   const p = emptyPlan(), s = src || emptyPlan();
   if (s.settings) p.settings = { ...cleanSettings(s.settings), at: now, by };
   if (s.year) p.year = { ...cleanYear({ theme: s.year.theme, goals: s.year.goals }), at: now, by };
-  for (const [k, q] of Object.entries(s.quarters || {})) p.quarters[k] = { ...cleanQuarter({ theme: q.theme, objective: q.objective, hero: q.hero, kpis: (q.kpis || []).map((x) => ({ name: x.name, target: x.target })) }), at: now, by };
+  for (const [k, q] of Object.entries(s.quarters || {})) p.quarters[k] = { ...cleanQuarter({ theme: q.theme, objective: q.objective, hero: q.hero, heroes: q.heroes, kpis: (q.kpis || []).map((x) => ({ name: x.name, target: x.target })) }), at: now, by };
   for (const [k, m] of Object.entries(s.months || {})) {
-    const d = { idea: m.idea, why: m.why, hero: m.hero, heroWhy: m.heroWhy, occasion: m.occasion, fields: m.fields, kpis: (m.kpis || []).map((x) => ({ name: x.name, target: x.target })) };
+    const d = { idea: m.idea, why: m.why, hero: m.hero, heroes: m.heroes, heroWhy: m.heroWhy, occasion: m.occasion, fields: m.fields, kpis: (m.kpis || []).map((x) => ({ name: x.name, target: x.target })) };
     d.alloc = Object.fromEntries(Object.entries(m.alloc || {}).map(([k, v]) => [k, { plan: v.plan }]));
     for (const sec of Object.keys(m).filter((k) => SECTIONS.includes(k) || SEC_KEY.test(k))) d[sec] = (m[sec] || []).map((x) => ({ t: x.t, d: x.d, owner: x.owner, status: 'planned', cost: x.cost, cat: x.cat, where: x.where }));
     p.months[k] = { ...cleanMonth(d), at: now, by };
