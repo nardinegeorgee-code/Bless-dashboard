@@ -1048,10 +1048,11 @@ const REPORTS=[
   {k:'eval',t:'Evaluation',d:'Monthly KPIs and team ranking.',ico:'eval',c:'#FBBF24'},
   {k:'content',t:'All content',d:'Every file and note your team added.',ico:'content',c:'#60A5FA'},
   {k:'act',t:'Activity',d:'Who used the hub, which pages and for how long.',ico:'act',c:'#34D399'},
-  {k:'priv',t:'User privileges',d:'Choose exactly which reports each person can open.',ico:'users',c:'#C084FC',admin:1}
+  {k:'priv',t:'User privileges',d:'Choose exactly which reports each person can open.',ico:'users',c:'#C084FC',admin:1},
+  {k:'mkt',t:'Marketing plan',d:'Every quarter and month: ideas, hero products, activations, content, budget and KPIs.',ico:'mkt',c:'#B9577D',ceo:1,mkt:1}
 ];
 function hubHTML(){
-  const list=REPORTS.filter(r=>r.admin?isAdmin():(isAdmin()||(isCeo()&&r.ceo)||canSee(r.k)&&GRANT.some(g=>g[0]===r.k)));
+  const list=REPORTS.filter(r=>r.admin?isAdmin():r.mkt?(isAdmin()||isCeo()||myReports().some(x=>x==='mkt'||x==='mkt_edit')):(isAdmin()||(isCeo()&&r.ceo)||canSee(r.k)&&GRANT.some(g=>g[0]===r.k)));
   const t=new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Africa/Cairo'});
   const tile=r=>`<button class="hub-t${r.feat?' feat':''}" style="--hc:${r.c}" data-act="go" data-route="${r.k}"><span class="kico" style="--kc:${r.c}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[r.ico]||NAV_ICON[r.ico]||''}</svg></span><span class="hub-tt">${r.t}</span><span class="hub-td">${r.d}</span><span class="hub-go">Open report <i>→</i></span></button>`;
   return `<div class="hub-bar">${brandHTML}<div class="row"><span class="muted">${esc(S.me.username)}</span>${roleChip(S.me.role)}<button class="btn sm so" data-act="theme-toggle">${theme()==='light'?'Dark':'Light'} mode</button><button class="btn sm so" data-act="logout">Sign out</button></div></div><div class="head"><div class="hub-hi"><button type="button" class="hub-av" data-act="avatar-edit" title="Edit my avatar">${avatarSVG(S.me.avatar)}</button><div><h1>Welcome, ${esc(S.me.username)}</h1><p>${t}. Choose a report to open.</p></div></div></div><div class="hub-grid">${list.map(tile).join('')}</div>`;
