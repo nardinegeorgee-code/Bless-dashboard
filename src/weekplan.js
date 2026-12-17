@@ -321,11 +321,87 @@ function analysisView() {
   return `${ctl}${exNote}${tiles}${per}${trend}${goals}${area}${why}${mgr}`;
 }
 
+/* ---------- the Google Form: a script the Super Admin pastes once into script.google.com ---------- */
+function formScript(key) {
+  const hub = location.origin + '/api/data';
+  return `// BLESS · Weekly plan Google Form. Paste into script.google.com, then Run "setup" once.
+const HUB = '${hub}';
+const KEY = '${key}';
+const T = { name: 'Your name · الاسم', day: 'Visit day · يوم الزيارة', customer: 'Customer · العميل', area: 'Area · المنطقة', goals: 'Goals of the visit · أهداف الزيارة', order: 'Order you expect (EGP, before VAT) · الطلبية المتوقعة', cash: 'Cash you expect to collect (EGP) · التحصيل المتوقع', products: 'Products to push · منتجات للتركيز عليها', note: 'Note · ملاحظات', send: 'Send my week for approval now? · إرسال الخطة للاعتماد الآن؟' };
+
+function lists_() { return JSON.parse(UrlFetchApp.fetch(HUB + '?wp=form&key=' + KEY).getContentText()); }
+
+function setup() {
+  const L = lists_();
+  const form = FormApp.create('BLESS · الخطة الأسبوعية · Weekly plan');
+  form.setDescription('One visit per answer · زيارة واحدة في كل إجابة. Your plans show in the BLESS Hub for your manager.');
+  form.setConfirmationMessage('Saved in your weekly plan · تم الحفظ في خطتك الأسبوعية');
+  const num = FormApp.createTextValidation().requireNumber().setHelpText('Numbers only · أرقام فقط').build();
+  form.addListItem().setTitle(T.name).setChoiceValues(L.names).setRequired(true);
+  form.addDateItem().setTitle(T.day).setRequired(true);
+  form.addTextItem().setTitle(T.customer).setHelpText('The name as in Odoo · الاسم كما في أودو').setRequired(true);
+  if (L.zones.length) form.addListItem().setTitle(T.area).setChoiceValues(L.zones.concat(['Other · أخرى']));
+  else form.addTextItem().setTitle(T.area);
+  form.addCheckboxItem().setTitle(T.goals).setChoiceValues(L.goals).setRequired(true);
+  form.addTextItem().setTitle(T.order).setValidation(num);
+  form.addTextItem().setTitle(T.cash).setValidation(num);
+  form.addParagraphTextItem().setTitle(T.products);
+  form.addParagraphTextItem().setTitle(T.note);
+  form.addMultipleChoiceItem().setTitle(T.send).setChoiceValues(['No · لا', 'Yes · نعم']).setHelpText('Choose Yes with the last visit of the week · اختار نعم مع آخر زيارة في الأسبوع');
+  const sheet = SpreadsheetApp.create('BLESS weekly plan answers');
+  form.setDestination(FormApp.DestinationType.SPREADSHEET, sheet.getId());
+  ScriptApp.newTrigger('onSubmit').forForm(form).onFormSubmit().create();
+  PropertiesService.getScriptProperties().setProperty('FORM_ID', form.getId());
+  Logger.log('Send this link to the salespeople: ' + form.getPublishedUrl());
+  Logger.log('Edit the form: ' + form.getEditUrl());
+}
+
+function onSubmit(e) {
+  const a = {};
+  e.response.getItemResponses().forEach(function (r) { a[r.getItem().getTitle()] = r.getResponse(); });
+  const area = String(a[T.area] || '');
+  const body = { key: KEY, name: a[T.name], day: a[T.day], customer: a[T.customer], area: area.indexOf('Other') === 0 ? '' : area, goals: a[T.goals] || [],
+    expOrder: Number(a[T.order] || 0), expCollect: Number(a[T.cash] || 0), products: a[T.products] || '', note: a[T.note] || '', send: String(a[T.send] || '').indexOf('Yes') === 0 ? 'yes' : '' };
+  const res = UrlFetchApp.fetch(HUB + '?wp=form', { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) {
+    const msg = (JSON.parse(res.getContentText() || '{}').error) || res.getContentText();
+    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'BLESS weekly plan: an answer was not saved', (a[T.name] || '') + ' · ' + (a[T.customer] || '') + ' · ' + (a[T.day] || '') + '\\n\\n' + msg);
+  }
+}
+
+// Run this after adding salespeople in the Hub, to update the names and areas in the form.
+function refreshLists() {
+  const L = lists_(), form = FormApp.openById(PropertiesService.getScriptProperties().getProperty('FORM_ID'));
+  form.getItems().forEach(function (it) {
+    if (it.getTitle() === T.name) it.asListItem().setChoiceValues(L.names);
+    if (it.getTitle() === T.area && it.getType() === FormApp.ItemType.LIST && L.zones.length) it.asListItem().setChoiceValues(L.zones.concat(['Other · أخرى']));
+  });
+}
+`;
+}
+function formSection() {
+  const f = W.formSetup;
+  if (!f) return `<section class="panel rv-card"><div class="rv-ch"><h2>${bi('Google Form for salespeople', 'نموذج جوجل للمناديب')}</h2></div><p class="kp-intro">Let salespeople plan from a Google Form instead of the dashboard. Answers go straight into their weekly plan here.</p><p><button class="btn" data-wp="formopen">${bi('Set up the Google Form', 'إعداد النموذج')}</button></p></section>`;
+  if (f.err) return `<p class="rv-warn">${e(f.err)}</p>`;
+  return `<section class="panel rv-card"><div class="rv-ch"><h2>${bi('Google Form for salespeople', 'نموذج جوجل للمناديب')}</h2></div>
+    <ol class="kp-how"><li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener"><b>script.google.com</b> › New project</a> with the Google account that should own the form.</li>
+    <li>Delete what is there, then <b>Copy the script</b> below and paste it.</li>
+    <li>Choose <b>setup</b> at the top and press <b>Run</b>. Allow access when Google asks (the form, its answer sheet, sending answers to the Hub, and an email to you if an answer cannot be saved).</li>
+    <li>Open <b>Execution log</b>: it shows the <b>form link</b>. Send it to the salespeople, or pin it on their phones.</li>
+    <li>Each answer is one visit and lands in that person's week. They choose <b>Yes</b> on the last question with their last visit to send the week for approval. Managers comment, approve and analyse here as usual.</li>
+    <li>After adding salespeople in the Hub, run <b>refreshLists</b> in the script to update the names in the form.</li></ol>
+    <p class="wp-btns"><button class="btn" data-wp="formcopy">${bi('Copy the script', 'نسخ الكود')}</button><button class="btn ghost" data-wp="formnew">${bi('New key', 'مفتاح جديد')}</button></p>
+    <p class="muted kp-s">The key in the script lets the form add visits without a Hub login. <b>New key</b> stops old copies of the script from working (copy and paste the script again after).</p>
+    <details class="kp-howbox"><summary>See the script</summary><pre class="wp-code">${e(formScript(f.key))}</pre></details>
+    <h3 class="rv-h3">${bi('Latest answers from the form', 'آخر الإجابات من النموذج')}</h3>
+    ${f.log.length ? f.log.map((l) => `<div class="wp-c">${tag(l.ok ? 'Saved' : 'Not saved', l.ok ? 'ok' : 'bad')} <b>${e(l.name || '?')}</b> · ${e(l.customer || '')} · ${e(l.day || '')} <span class="muted kp-s">${e(when(l.at))} · ${e(l.message || '')}</span></div>`).join('') : '<p class="muted">Nothing yet.</p>'}</section>`;
+}
+
 /* ---------- settings (Super Admin) ---------- */
 function settingsView() {
   const m = W.me; if (!m.admin) return '';
   const names = m.odooNames || [];
-  return `<section class="panel rv-card"><div class="rv-ch"><h2>${bi('Sample plans', 'خطط تجريبية')}</h2></div><p class="kp-intro">Fill last week, this week and next week with sample plans for your salespeople and district managers, using real customers from Odoo: last week complete with every result (What happened · ماذا حدث) and day report, this week with results so far, next week in every approval state. Plans people already started are never touched. ${m.examples ? `<b>${m.examples} sample weeks now.</b>` : ''}</p><p class="wp-btns"><button class="btn" data-wp="examples">${m.examples ? bi('Make them again', 'إعادة الإنشاء') : bi('Add examples', 'إضافة أمثلة')}</button>${m.examples ? ` <button class="btn ghost" data-wp="exclear">${bi('Remove examples', 'حذف الأمثلة')}</button>` : ''}</p></section>
+  return `${formSection()}<section class="panel rv-card"><div class="rv-ch"><h2>${bi('Sample plans', 'خطط تجريبية')}</h2></div><p class="kp-intro">Fill last week, this week and next week with sample plans for your salespeople and district managers, using real customers from Odoo: last week complete with every result (What happened · ماذا حدث) and day report, this week with results so far, next week in every approval state. Plans people already started are never touched. ${m.examples ? `<b>${m.examples} sample weeks now.</b>` : ''}</p><p class="wp-btns"><button class="btn" data-wp="examples">${m.examples ? bi('Make them again', 'إعادة الإنشاء') : bi('Add examples', 'إضافة أمثلة')}</button>${m.examples ? ` <button class="btn ghost" data-wp="exclear">${bi('Remove examples', 'حذف الأمثلة')}</button>` : ''}</p></section>
   <section class="panel rv-card"><div class="rv-ch"><h2>${bi('Who manages whom', 'مين بيتابع مين')}</h2></div><p class="kp-intro">Tick the salespeople each district manager looks after. A district manager sees, comments on, edits and approves only their own salespeople. Make someone a district manager on the Users page (role "District Manager").</p>
     ${m.managers.length ? m.managers.map((g) => `<div class="wp-mgr"><b>${e(g.name)}</b><div class="wp-ticks">${m.reps.map((r) => `<label><input type="checkbox" data-wpm="${e(g.id)}" value="${e(r.id)}" ${g.reps.includes(r.id) ? 'checked' : ''}> ${e(r.name)}</label>`).join('') || '<span class="muted">No salespeople yet.</span>'}</div><button class="btn sm" data-wp="assign" data-v="${e(g.id)}">Save</button></div>`).join('') : '<p class="muted">No district managers yet.</p>'}</section>
   <section class="panel rv-card"><div class="rv-ch"><h2>${bi('Their name in Odoo', 'الاسم على أودو')}</h2></div><p class="kp-intro">Link each person to their salesperson name in Odoo, so their customer list fills itself and the plan is compared with what really happened. (The same link as on the Live map.)</p>
@@ -387,6 +463,9 @@ document.addEventListener('click', (ev) => {
   if (a === 'backclose') { W.back = false; draw(); return; }
   if (a === 'sendback') { const body = val('[data-wpi="back"]').trim(); if (!body) { H.toast('Say what should change', 'err'); return; } run(async () => { await post({ action: 'sendback', user: W.who, week: W.week, body }); W.back = false; H.toast('Sent back'); await reload(); }); return; }
   if (a === 'reopen') { run(async () => { await post({ action: 'reopen', user: W.who, week: W.week }); await reload(); }); return; }
+  if (a === 'formopen') { run(async () => { W.formSetup = await H.api('GET', '/api/data?wp=formsetup').catch((err) => ({ err: err.message })); draw(); }); return; }
+  if (a === 'formcopy') { const t = formScript(W.formSetup.key); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => H.toast('Script copied · تم النسخ')).catch(() => { W.showCode = true; H.toast('Select the script below and copy it'); }); return; }
+  if (a === 'formnew') { if (!confirm('Make a new key? Old copies of the script stop working until you paste the new script.')) return; run(async () => { await post({ action: 'formkey' }); W.formSetup = await H.api('GET', '/api/data?wp=formsetup'); H.toast('New key made: copy the script again'); draw(); }); return; }
   if (a === 'examples' || a === 'exclear') { if (a === 'exclear' && !confirm('Remove all sample plans?')) return; run(async () => { const r = await post({ action: a === 'examples' ? 'examples' : 'examples-clear' }); W.me = await H.api('GET', '/api/data?wp=me'); H.toast(a === 'examples' ? `Added ${r.weeks} sample weeks, ${r.visits} visits` : 'Sample plans removed'); W.settings = a !== 'examples'; if (a === 'examples') { W.view = 'team'; await reload(); } else draw(); }); return; }
   if (a === 'assign') { const reps = [...document.querySelectorAll(`[data-wpm="${CSS.escape(v)}"]:checked`)].map((x) => x.value); run(async () => { await post({ action: 'assign', manager: v, reps }); W.me = await H.api('GET', '/api/data?wp=me'); H.toast('Saved'); draw(); }); return; }
   if (a === 'link') { const name = val(`[data-wpl="${CSS.escape(v)}"]`); run(async () => { await post({ action: 'link', user: v, odooName: name }); W.me = await H.api('GET', '/api/data?wp=me'); H.toast('Saved'); draw(); }); return; }
