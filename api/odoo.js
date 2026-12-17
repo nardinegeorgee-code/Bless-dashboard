@@ -1,3 +1,4 @@
+import { audit } from './_audit.js';
 import { route, allow, serveCached, sendCached, requireViewer, requireAdmin, odooTabAllowed, dropCopies } from './_lib.js';
 import { loadTargets, saveTarget, monthsIn, renameRepTarget } from './_targets.js';
 import { loadNotes, saveNote, renameRepNotes } from './_notes.js';
@@ -989,6 +990,7 @@ export default route(async (req, res) => {
     await saveTarget(req.body.rep, req.body.amount);
     return res.json({ ok: true });
   }
+  if (req.query.audit) { await requireAdmin(req); res.setHeader('Cache-Control', 'no-store'); const c = odooConfig(); if (c.missing.length) return res.status(400).json({ error: 'Odoo is not configured.' }); return res.json(await audit(c, req.query)); }
   const viewer = await requireViewer(req, 'odoo');
   // tab-by-tab access: people may be given only some Odoo tabs
   const askedTab = TABS.includes(req.query.tab) ? req.query.tab : 'suppliers';
