@@ -1,5 +1,5 @@
 import { audit } from './_audit.js';
-import { route, allow, serveCached, sendCached, requireViewer, requireAdmin, odooTabAllowed, dropCopies } from './_lib.js';
+import { route, allow, serveCached, sendCached, requireViewer, requireAdmin, odooTabAllowed, dropCopies, db } from './_lib.js';
 import { loadTargets, saveTarget, monthsIn, renameRepTarget } from './_targets.js';
 import { loadNotes, saveNote, renameRepNotes } from './_notes.js';
 import { forecastSections, monthBuyers } from './_forecast.js';
@@ -53,17 +53,29 @@ async function addPictures(cfg, list) {
   list.forEach((r) => { if (!ids.length) delete r.pid; });
   if (!ids.length) return list;
   const codeBy = new Map();
+  // 1. A photo uploaded for the product on the Catalogue page wins.
   try {
-    const have = await fieldsOf(cfg, 'product.product');
-    const fields = ['default_code', ...(have.has('image_256') ? ['image_256'] : [])];
-    const got = await call(cfg, 'product.product', 'read', [ids, fields], { context: { lang: 'en_US' } });
-    const by = new Map();
-    for (const g of got) {
-      if (g.default_code) codeBy.set(g.id, String(g.default_code).trim().toLowerCase());
-      const b = typeof g.image_256 === 'string' ? g.image_256 : ''; const m = b && b.length < 400000 && MIME.find(([p]) => b.startsWith(p));
-      if (m) by.set(g.id, `data:${m[1]};base64,${b}`);
+    const rows = await db()`SELECT key, photo FROM catalog_items WHERE photo IS NOT NULL AND key = ANY(${ids.map((i) => 'o' + i)})`;
+    const by = new Map(rows.map((r) => [Number(String(r.key).slice(1)), r.photo && r.photo.url]).filter(([, u]) => u));
+    list.forEach((r) => { if (!r.img && by.has(r.pid)) r.img = by.get(r.pid); });
+  } catch (err) { /* no catalogue yet */ }
+  // 2. The product's own picture in Odoo, sent by address (the browser loads and keeps it) instead of inside the page data.
+  try {
+    const want = ids.filter((id) => list.some((r) => r.pid === id && !r.img));
+    const got = await call(cfg, 'product.product', 'read', [ids, ['default_code']], { context: { lang: 'en_US' } });
+    for (const g of got) if (g.default_code) codeBy.set(g.id, String(g.default_code).trim().toLowerCase());
+    if (want.length) {
+      let withPic = new Set();
+      try {
+        const have = await fieldsOf(cfg, 'product.product'), f = have.has('image_128') ? 'image_128' : have.has('image_256') ? 'image_256' : '';
+        if (f) withPic = new Set((await call(cfg, 'product.product', 'search_read', [[['id', 'in', want], [f, '!=', false]]], { fields: ['id'], context: { active_test: false } })).map((x) => x.id));
+      } catch (e1) {
+        // older Odoo cannot search pictures: read the small ones
+        const sm = await call(cfg, 'product.product', 'read', [want, ['image_128']], {}).catch(() => []);
+        withPic = new Set(sm.filter((x) => typeof x.image_128 === 'string' && x.image_128.length > 100).map((x) => x.id));
+      }
+      list.forEach((r) => { if (!r.img && withPic.has(r.pid)) r.img = `/api/odoo?catalog=img&id=${r.pid}`; });
     }
-    list.forEach((r) => { if (by.has(r.pid)) r.img = by.get(r.pid); });
   } catch (err) { /* pictures are an extra; the table still works without them */ }
   // Products with no picture in Odoo borrow the Shopify one: same SKU first, then same name
   try {
