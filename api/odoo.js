@@ -9,7 +9,7 @@ import { portfolioSection } from './_portfolio.js';
 import { policySections, savePolicy, buildPrices } from './_policy.js';
 import { botApi } from './_bot.js';
 import { blessSections, BLESS_TABS } from './_blessfield.js';
-import { odooConfig, odooVersion, call, sr, nm, nid, fieldsOf, needModel, dayEdge } from './_odoo.js';
+import { odooConfig, odooVersion, call, sr, sr as srAll, nm, nid, fieldsOf, needModel, dayEdge } from './_odoo.js';
 import { parsePeriod, monthPeriod, dayList } from './_period.js';
 import { adSpend, profitTiles } from './_profit.js';
 import { shopConfig, fetchSkuImages } from './_shopify.js';
@@ -163,8 +163,20 @@ const groupBy = (list, keyOf, init, add) => { const m = new Map(); for (const r 
 const COL = { name: (l) => ({ key: 'name', label: l, fmt: 'str' }), money: (k, l) => ({ key: k, label: l, fmt: 'money' }), int: (k, l) => ({ key: k, label: l, fmt: 'int' }), pct: (k, l) => ({ key: k, label: l, fmt: 'pct' }), str: (k, l) => ({ key: k, label: l, fmt: 'str' }) };
 
 /* ---------- tabs ---------- */
+// Customers and channels the Super Admin can leave out of the numbers (switches under the date bar)
+const HAFEZEEN = ['hafezeen', 'hafezin', 'hafzeen', 'hafezen', 'hafeezeen', 'الحافظين', 'الحافظون', 'حافظين'];
+function excludeDomain(model, x) {
+  if (!x || !x.size || !['sale.order', 'sale.order.line', 'account.move'].includes(model)) return [];
+  const p = model === 'sale.order.line' ? 'order_id.' : '', out = [];
+  if (x.has('hz')) { const leaves = HAFEZEEN.map((w) => [p + 'partner_id.commercial_partner_id.name', 'ilike', w]); out.push('!', ...Array(leaves.length - 1).fill('|'), ...leaves); }
+  if (x.has('shop')) out.push('!', [p + 'team_id.name', 'ilike', 'shopify']);
+  return out;
+}
 function build(tab, cfg, ctx) {
   const { month, s, e, ps, pe, today } = ctx;
+  // every Odoo read in this tab leaves out what the switches say (El Hafezeen, Shopify orders)
+  const X = new Set(String(ctx.x || '').split(',').filter((k) => k === 'hz' || k === 'shop'));
+  const sr = (c, model, dom, fields, opts) => srAll(c, model, [...dom, ...excludeDomain(model, X)], fields, opts);
   const memo = {};
   const once = (k, fn) => (memo[k] = memo[k] || fn());
   /**
@@ -1060,7 +1072,7 @@ export default route(async (req, res) => {
   const month = per.to.slice(0, 7);
   const today = new Date().toISOString().slice(0, 10);
   // monthLabel is the name every card title uses; it now holds the label of whatever dates were chosen
-  const ctx = { pm: /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.pm || '')) ? String(req.query.pm) : '', lvm: String(req.query.lvm || ''), lvx: String(req.query.lvx || ''), month, monthLabel: per.label, compareText: per.compareText, s: per.from, e: per.to, ps: per.compare.from, pe: per.compare.to, today };
+  const ctx = { x: String(req.query.x || '').replace(/[^a-z,]/g, '').slice(0, 20), pm: /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.pm || '')) ? String(req.query.pm) : '', lvm: String(req.query.lvm || ''), lvx: String(req.query.lvx || ''), month, monthLabel: per.label, compareText: per.compareText, s: per.from, e: per.to, ps: per.compare.from, pe: per.compare.to, today };
 
   let info = { version: '', company: '', currency: '' };
   const version = await odooVersion(cfg).catch(() => null);   // unreachable server: let the first real call explain
