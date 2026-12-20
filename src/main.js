@@ -975,7 +975,7 @@ const pad2=n=>String(n).padStart(2,'0');
 const todayStr=()=>{const d=new Date();return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())};
 const lastDay=(y,m)=>new Date(y,m,0).getDate();
 const MONTH_NAMES=['January','February','March','April','May','June','July','August','September','October','November','December'];
-S.per={mode:'month',from:'',to:'',cmp:'smart',cfrom:'',cto:''};
+S.per={mode:'month',from:'',to:'',cmp:'smart',cfrom:'',cto:'',x:(()=>{try{return (localStorage.getItem('perx')||'').split(',').filter(k=>k==='hz'||k==='shop')}catch(e){return []}})()};
 function perSet(mode,from,to){const t=todayStr();if(from>t)return false;S.per.mode=mode;S.per.from=from;S.per.to=to>t?t:to;return true}
 function perMonth(y,m){return perSet('month',y+'-'+pad2(m)+'-01',y+'-'+pad2(m)+'-'+pad2(lastDay(y,m)))}
 function perQuarter(y,q){const m=(q-1)*3+1;return perSet('quarter',y+'-'+pad2(m)+'-01',y+'-'+pad2(m+2)+'-'+pad2(lastDay(y,m+2)))}
@@ -1001,7 +1001,8 @@ function cmpRange(){
   if(how==='week'||how==='month'||how==='year'){const wk=Math.max(1,Math.ceil((Math.round((Date.parse(p.to)-Date.parse(p.from))/864e5)+1)/7));return [cmpShift(p.from,how,wk),cmpShift(p.to,how,wk)]}
   return null;
 }
-function perQuery(){const p=S.per;let q='from='+p.from+'&to='+p.to;if(p.mode!=='custom')q+='&kind='+p.mode;const c=cmpRange();if(c)q+='&cfrom='+c[0]+'&cto='+c[1];return q}
+const odX=()=>S.route==='odoo'&&S.od&&['sales','distributors','people','profit'].includes(srvTab(S.od.tab));
+function perQuery(){const p=S.per;let q='from='+p.from+'&to='+p.to;if(odX()&&p.x&&p.x.length)q+='&x='+p.x.join(',');if(p.mode!=='custom')q+='&kind='+p.mode;const c=cmpRange();if(c)q+='&cfrom='+c[0]+'&cto='+c[1];return q}
 function perReload(refresh){S.route==='dash'?loadDash(!!refresh,true):S.route==='meta'?loadMeta(undefined,refresh):S.route==='odoo'?loadOdoo(undefined,refresh):loadShop()}
 function curData(){return S.route==='dash'?S.dash.d.shop:S.route==='meta'?S.meta.data:S.route==='odoo'?S.od.data:(S.an.tab==='overview'?S.shop.data:S.an.data)}
 function cmpText(){const d=curData();return (d&&d.compareText)||'the period before'}
@@ -1019,8 +1020,15 @@ function dateBar(d){
   return `<div class="datebar"><div class="seg" role="tablist" aria-label="Period type">${[['day','Day'],['month','Month'],['quarter','Quarter'],['custom','Custom']].map(([k,l])=>`<button class="segb${p.mode===k?' on':''}" data-act="per-mode" data-mode="${k}" aria-pressed="${p.mode===k}">${l}</button>`).join('')}</div>
   <div class="row perpick">${pick}</div>
   <div class="row perpick"><label class="muted" for="per-cmp">Compare with</label><select class="select" id="per-cmp">${CMP_OPTS.map(([v,l])=>opt(v,l,p.cmp)).join('')}</select>${cust}</div>
+  ${odX()?`<div class="row perpick perx"><span class="muted">Leave out</span>${[['hz','El Hafezeen'],['shop','Shopify orders (made by the Odoo bot)']].map(([k,l])=>`<label class="perx-c"><input type="checkbox" data-perx="${k}" ${(p.x||[]).includes(k)?'checked':''}> ${l}</label>`).join('')}</div>`:''}
   ${info}</div>`;
 }
+// product search in ranked tables: show the rows that match, hide the rest (rows past "show more" included)
+document.addEventListener('input',ev=>{const t=ev.target;if(!t||!t.dataset||t.dataset.rkq===undefined)return;
+  const id=t.dataset.rkq,q=t.value.trim().toLowerCase(),list=document.querySelector(`[data-rkl="${CSS.escape(id)}"]`);if(!list)return;
+  let n=0;for(const r of list.querySelectorAll('.rkr[data-rkname]')){const ok=q?r.dataset.rkname.includes(q):!r.hasAttribute('data-more');r.hidden=!ok;if(ok&&q)n++;}
+  const more=document.querySelector(`[data-act="see-more"][data-id="${CSS.escape(id)}"]`);if(more)more.style.display=q?'none':'';
+  const c=document.querySelector(`[data-rkn="${CSS.escape(id)}"]`);if(c)c.textContent=q?(n?n+' found':'Nothing found'):'';});
 function perChange(t){
   const p=S.per,v=t.value;
   if(t.id==='per-day'){if(!v)return;perSet('day',v,v)}
@@ -1031,6 +1039,7 @@ function perChange(t){
     let f=t.id==='per-from'?v:p.from,e=t.id==='per-to'?v:p.to;
     if(!f||!e)return;if(f>e){if(t.id==='per-from')e=f;else f=e}
     perSet('custom',f,e)}
+  else if(t.dataset&&t.dataset.perx){const k=t.dataset.perx,x=new Set(p.x||[]);if(t.checked)x.add(k);else x.delete(k);p.x=[...x];try{localStorage.setItem('perx',p.x.join(','))}catch(e){}}
   else if(t.id==='per-cmp'){
     p.cmp=v;if(v==='custom'){const d=curData();p.cfrom=(d&&d.compare&&d.compare.from)||'';p.cto=(d&&d.compare&&d.compare.to)||''}}
   else if(t.id==='per-cfrom'||t.id==='per-cto'){
@@ -1986,9 +1995,11 @@ function anTable(sec){
     const donut=barCol.barReverse?'':shareDonut(sec,barCol);
     const jump=!!sec.link&&S.route==='odoo'&&S.od.tab==='brief';
     const lim=sec.initial||0,open=!!S.more[sec.id],hide=lim&&!open&&sec.rows.length>lim?sec.rows.length-lim:0;
-    const list=`<div class="rkl">${sec.rows.map((r,i)=>{if(hide&&i>=lim)return '';const v=Number(r[barCol.key])||0,w=barCol.barReverse?(1-Math.min(1,v/maxv)):v/maxv;
-      return `<div class="rkr${anyPic?' hp':''}${jump?' jump':''}" ${jump?`data-act="od-tab" data-tab="${esc(sec.link)}" title="Open the full details"`:'data-detail'} tabindex="0" role="button"${jump?'':' aria-expanded="false"'}><span class="rkn">${i+1}</span>${anyPic?(r.img?pic(r,52):'<span class="pimg ph" aria-hidden="true"></span>'):''}<div class="rkmain"><div class="rkt"><b title="${esc(String(r[nameCol.key]&&r[nameCol.key].text||r[nameCol.key]||''))}">${cellText(r[nameCol.key],nameCol.fmt)}</b><span class="rkv mono">${cellText(r[barCol.key],barCol.fmt)}</span></div><span class="rkbar"><i style="width:${Math.max(2,w*100)}%"></i></span>${rest.length?`<div class="rkchips">${rest.map(c=>rkChip(c,r[c.key])).join('')}</div>`:''}${jump?'<span class="rkgo" aria-hidden="true">Open details →</span>':`<div class="rkdetail">${rowDetail(sec,r,i,barCol,total)}</div>`}</div></div>`}).join('')}${lim&&sec.rows.length>lim?`<button class="btn sm seemore" data-act="see-more" data-id="${esc(sec.id)}">${hide?'See '+hide+' more':'Show less'}</button>`:''}</div>`;
-    return donut?`<div class="splitc">${list}${donut}</div>`:list;
+    const findable=/product|item/i.test(nameCol.label||'')&&sec.rows.length>5;
+    const find=findable?`<div class="rk-find"><input class="input rk-q" type="search" data-rkq="${esc(sec.id)}" placeholder="Search a product by name or code…" autocomplete="off" aria-label="Search products"><span class="muted rk-qn" data-rkn="${esc(sec.id)}"></span></div>`:'';
+    const list=`<div class="rkl" data-rkl="${esc(sec.id)}">${sec.rows.map((r,i)=>{const more=hide&&i>=lim;if(more&&!findable)return '';const v=Number(r[barCol.key])||0,w=barCol.barReverse?(1-Math.min(1,v/maxv)):v/maxv;
+      return `<div class="rkr${anyPic?' hp':''}${jump?' jump':''}"${findable?` data-rkname="${esc(String(r[nameCol.key]||'').toLowerCase())}"${more?' data-more hidden':''}`:''} ${jump?`data-act="od-tab" data-tab="${esc(sec.link)}" title="Open the full details"`:'data-detail'} tabindex="0" role="button"${jump?'':' aria-expanded="false"'}><span class="rkn">${i+1}</span>${anyPic?(r.img?pic(r,52):'<span class="pimg ph" aria-hidden="true"></span>'):''}<div class="rkmain"><div class="rkt"><b title="${esc(String(r[nameCol.key]&&r[nameCol.key].text||r[nameCol.key]||''))}">${cellText(r[nameCol.key],nameCol.fmt)}</b><span class="rkv mono">${cellText(r[barCol.key],barCol.fmt)}</span></div><span class="rkbar"><i style="width:${Math.max(2,w*100)}%"></i></span>${rest.length?`<div class="rkchips">${rest.map(c=>rkChip(c,r[c.key])).join('')}</div>`:''}${jump?'<span class="rkgo" aria-hidden="true">Open details →</span>':`<div class="rkdetail">${rowDetail(sec,r,i,barCol,total)}</div>`}</div></div>`}).join('')}${lim&&sec.rows.length>lim?`<button class="btn sm seemore" data-act="see-more" data-id="${esc(sec.id)}">${hide?'See '+hide+' more':'Show less'}</button>`:''}</div>`;
+    return find+(donut?`<div class="splitc">${list}${donut}</div>`:list);
   }
   if(cols.some(c=>c.rate)){
     return `<div class="mgrid">${sec.rows.map(r=>`<div class="mtile"><div class="rkt"><b>${cellText(r[nameCol.key],nameCol.fmt)}</b></div><div class="rkchips">${cols.slice(1).map(c=>rkChip(c,r[c.key])).join('')}</div></div>`).join('')}</div>`;
@@ -3253,6 +3264,7 @@ document.addEventListener('change',async e=>{
   if(t.id==='sheet-file'&&t.files&&t.files[0]){const f=t.files[0];try{const rows=/\.xlsx$/i.test(f.name)?parseXlsx(await f.arrayBuffer()):parseDelim(await f.text());t.value='';sheetSend(rows,f.name)}catch(x){toast(x.message||'Could not read that file')}return}
   if(t.matches('input[type=file]')){addFiles(t.dataset.kind,[...t.files]);t.value=''}
   else if(t.id==='mc-m'||t.id==='mc-y'){if(t.id==='mc-m')S.mc.key=t.value;else{const k=S.mc.keys.filter(k=>k.startsWith(t.value)).sort();const cur=(S.mc.key||perMonthSel()||'').slice(5);S.mc.key=k.find(x=>x.slice(5)===cur)||k[k.length-1]||S.mc.key}S.route==='odoo'?renderOdoo():renderShop()}
+  else if(t.dataset&&t.dataset.perx){perChange(t)}
   else if(t.id&&t.id.startsWith('per-')){if((t.id==='per-q'||t.id==='per-y')&&S.per.mode==='quarter'){const q=+(document.getElementById('per-q').value),y=+(document.getElementById('per-y').value);if(!perQuarter(y,q)){toast('That quarter has not started yet');perRender();return}perReload()}else perChange(t)}
   else if(t.id==='ev-month'){loadEval(t.value)}
   else if(t.id==='shop-metric'){S.shop.metric=t.value;renderShop()}

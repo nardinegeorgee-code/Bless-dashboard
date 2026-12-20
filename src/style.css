@@ -3128,3 +3128,6 @@ body{margin:0}
 .kp-cell{background:none;border:0;padding:2px 6px;margin:-2px -6px;border-radius:6px;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px;text-decoration-color:var(--line)}
 .kp-cell:hover{background:var(--accent-soft);text-decoration-color:var(--accent)}
 .kp-cell.on{background:var(--accent);color:#fff;text-decoration:none}
+.perx{gap:14px;flex-wrap:wrap}.perx-c{display:inline-flex;align-items:center;gap:6px;font-size:.88rem;cursor:pointer}
+.rk-find{display:flex;align-items:center;gap:10px;margin:0 0 10px}.rk-find .input{max-width:360px}.rk-qn{font-size:.82rem}
+.rkr[hidden]{display:none!important}
