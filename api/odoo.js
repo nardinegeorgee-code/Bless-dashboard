@@ -50,17 +50,16 @@ const pick = (tasks, only) => (only ? tasks.filter((t) => only.has(t.sid)) : tas
 const MIME = [['/9j/', 'image/jpeg'], ['iVBOR', 'image/png'], ['R0lGO', 'image/gif'], ['UklGR', 'image/webp'], ['PHN2', 'image/svg+xml']];
 async function addPictures(cfg, list) {
   const ids = [...new Set(list.map((r) => r.pid).filter(Boolean))];
-  list.forEach((r) => { if (!ids.length) delete r.pid; });
-  if (!ids.length) return list;
   const codeBy = new Map();
+  // rows without an Odoo product id skip the Catalogue and Odoo steps and go straight to the Shopify match by code or name
   // 1. A photo uploaded for the product on the Catalogue page wins.
-  try {
+  if (ids.length) try {
     const rows = await db()`SELECT key, photo FROM catalog_items WHERE photo IS NOT NULL AND key = ANY(${ids.map((i) => 'o' + i)})`;
     const by = new Map(rows.map((r) => [Number(String(r.key).slice(1)), r.photo && r.photo.url]).filter(([, u]) => u));
     list.forEach((r) => { if (!r.img && by.has(r.pid)) r.img = by.get(r.pid); });
   } catch (err) { /* no catalogue yet */ }
   // 2. The product's own picture in Odoo, sent by address (the browser loads and keeps it) instead of inside the page data.
-  try {
+  if (ids.length) try {
     const want = ids.filter((id) => list.some((r) => r.pid === id && !r.img));
     const got = await call(cfg, 'product.product', 'read', [ids, ['default_code']], { context: { lang: 'en_US' } });
     for (const g of got) if (g.default_code) codeBy.set(g.id, String(g.default_code).trim().toLowerCase());
@@ -111,7 +110,7 @@ async function decorateProducts(cfg, root) {
   };
   walk(root, 0);
   const need = new Map();
-  for (const t of tables) for (const r of t.rows) if (r && !r.img && r.name && !need.has(r.name)) need.set(r.name, { name: r.name });
+  for (const t of tables) for (const r of t.rows) if (r && !r.img && r.name && !need.has(r.name)) need.set(r.name, { name: r.name, pid: r.pid || 0 });
   if (!need.size) return;
   try {
     const got = await addPictures(cfg, [...need.values()].slice(0, 400));
