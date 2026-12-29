@@ -196,7 +196,7 @@ function build(tab, cfg, ctx) {
       const rows = await sr(cfg, 'sale.order.line', [['order_id', 'in', ids.slice(i, i + 2000)], ['price_subtotal', '>', 0], ...cond], ['order_id', 'price_subtotal'], { app: 'Sales' });
       for (const r of rows) { const k = nid(r.order_id); by.set(k, (by.get(k) || 0) + n0(r.price_subtotal)); }
     }
-    for (const o of all) { const v = by.get(o.id); if (v) { o.amount_untaxed = n0(o.amount_untaxed) - v; o.services = v; } }
+    for (const o of all) { const v = by.get(o.id); if (v) o.services = v; } // shown as information; the order value keeps them, as Odoo's This Month at a Glance
   };
 
   if (tab === 'growth') return growthSections(cfg, ctx, { section });
@@ -710,7 +710,7 @@ function build(tab, cfg, ctx) {
       return { tiles: [
         tile('Confirmed orders', cur.length, 'int', { prev: (await so(ps, pe, ['sale', 'done'])).length, daily: daily(ctx, cur, prev, (o) => o.date_order, () => 1),
           breakdown: bd([{ l: 'Customers', v: byCust.length, f: 'int' }, { l: 'Average order', v: cur.length ? total / cur.length : 0, f: 'money' }], [COL.name('Order'), COL.str('customer', 'Customer'), COL.str('rep', 'Salesperson'), COL.str('date', 'Date'), COL.money('value', 'Value')], cur.slice().sort((a, b) => n0(b.amount_untaxed) - n0(a.amount_untaxed)).map((o) => ({ name: o.name, customer: nm(o.partner_id) || 'Unknown', rep: rep(o), date: String(o.date_order).slice(0, 10), value: n0(o.amount_untaxed) }))) }),
-        tile('Order value', total, 'money', { sub: 'before VAT, without shipping and services, as in Odoo', prev: sum(prev, 'amount_untaxed'), daily: daily(ctx, cur, prev, (o) => o.date_order, (o) => n0(o.amount_untaxed)),
+        tile('Order value', total, 'money', { sub: (() => { const sv = sum(cur, (o) => n0(o.services)); return sv > 0.5 ? `before VAT, as in Odoo · includes ${Math.round(sv).toLocaleString('en-US')} of delivery and services` : 'before VAT, as in Odoo'; })(), prev: sum(prev, 'amount_untaxed'), daily: daily(ctx, cur, prev, (o) => o.date_order, (o) => n0(o.amount_untaxed)),
           breakdown: bd([{ l: 'Customers', v: byCust.length, f: 'int' }, { l: 'Orders', v: cur.length, f: 'int' }, { l: 'Average order', v: cur.length ? total / cur.length : 0, f: 'money' }], [COL.name('Customer'), COL.str('rep', 'Salesperson'), COL.int('orders', 'Orders'), COL.money('value', 'Order value'), COL.pct('share', 'Share')], byCust) }),
         tile('Open quotations', quotes.length, 'int', { sub: 'worth ' + Math.round(sum(quotes, 'amount_untaxed')).toLocaleString(), breakdown: bd([{ l: 'Total value', v: sum(quotes, 'amount_untaxed'), f: 'money' }], [COL.name('Quotation'), COL.str('customer', 'Customer'), COL.str('rep', 'Salesperson'), COL.str('date', 'Date'), COL.money('value', 'Value')], quotes.slice().sort((a, b) => n0(b.amount_untaxed) - n0(a.amount_untaxed)).map((o) => ({ name: o.name, customer: nm(o.partner_id) || 'Unknown', rep: rep(o), date: String(o.date_order).slice(0, 10), value: n0(o.amount_untaxed) }))) }),
         tile('Invoiced', sum(inv, amt), 'money', { sub: 'before VAT, minus credit notes', prev: sum(pinv, amt), daily: daily(ctx, inv, pinv, (m) => m.invoice_date, amt),
