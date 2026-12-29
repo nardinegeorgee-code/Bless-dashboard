@@ -5,6 +5,8 @@
  * with and without VAT, day edges in UTC (what the dashboard uses) and in Cairo time (what Odoo screens use),
  * the login's own company only and all its companies. */
 import { call, fieldsOf } from './_odoo.js';
+import { db } from './_lib.js';
+import { MIME } from './_catalog.js';
 
 const n0 = (v) => (typeof v === 'number' && isFinite(v) ? v : 0);
 const r2 = (v) => Math.round(n0(v) * 100) / 100;
@@ -103,6 +105,16 @@ export async function audit(cfg, q) {
     out.books = { revenue: -income.balance, otherIncome: -otherIncome.balance, costOfSales: cogs.balance, expenses: expense.balance, revenueAllCompanies: -incomeAll.balance };
   } catch (e) { out.notes.push('Books: ' + String(e.message || e).slice(0, 160)); }
 
+  // Product pictures: for the best sellers of the period, where a picture would come from
+  try {
+    const lines = await call(cfg, 'sale.order.line', 'read_group', [[['order_id.state', 'in', ['sale', 'done']], ['order_id.date_order', '>=', cairoStart(from)], ['order_id.date_order', '<=', cairoEnd(to)], ['product_id', '!=', false]], ['price_subtotal:sum'], ['product_id']], { orderby: 'price_subtotal desc', limit: 8 }).catch(() => call(cfg, 'sale.order.line', 'formatted_read_group', [[['order_id.state', 'in', ['sale', 'done']], ['order_id.date_order', '>=', cairoStart(from)], ['order_id.date_order', '<=', cairoEnd(to)], ['product_id', '!=', false]]], { groupby: ['product_id'], aggregates: ['price_subtotal:sum'], order: 'price_subtotal:sum desc', limit: 8 }));
+    const ids = lines.map((g) => (Array.isArray(g.product_id) ? g.product_id[0] : g.product_id)).filter(Boolean).slice(0, 8);
+    const pf = await fieldsOf(cfg, 'product.product'), f = pf.has('image_512') ? 'image_512' : pf.has('image_256') ? 'image_256' : '';
+    const prods = ids.length ? await call(cfg, 'product.product', 'read', [ids, ['display_name', 'default_code', ...(f ? [f] : [])]]) : [];
+    let cat = new Map();
+    try { const rows = await db()`SELECT key, photo FROM catalog_items WHERE photo IS NOT NULL AND key = ANY(${ids.map((i) => 'o' + i)})`; cat = new Map(rows.map((r) => [r.key, r.photo && r.photo.url])); } catch (e) { /* none */ }
+    out.pictures = { field: f || '(none)', products: prods.map((p) => { const b = f && typeof p[f] === 'string' ? p[f] : ''; return { id: p.id, name: p.display_name, code: p.default_code || '', catalogue: !!cat.get('o' + p.id), odoo: b ? (MIME.find(([x]) => b.startsWith(x)) || ['', 'unknown (' + b.slice(0, 6) + ')'])[1] : 'none', kb: b ? Math.round((b.length * 3) / 4 / 1024) : 0 }; }) };
+  } catch (e) { out.notes.push('Pictures: ' + String(e.message || e).slice(0, 160)); }
   // How many rows each big query would return over 12 months (the dashboard reads at most 5,000 unless a page asks for more)
   const y0 = new Date(Date.parse(today) - 365 * 86400000).toISOString().slice(0, 10);
   const cnt = (model, dom) => call(cfg, model, 'search_count', [dom]).catch(() => null);

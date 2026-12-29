@@ -81,6 +81,7 @@ function draw() {
         ${Object.entries(rc).map(([k, v]) => `<span>${e(k.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase()))}</span><b class="${v > 5000 ? 'rv-down' : ''}">${int(v)}</b>`).join('')}</div>
         <p class="rv-note">Red = more than 5,000, which the dashboard used to cut off.</p></section>
     </div>
+    ${a.pictures ? `<section class="panel rv-card"><div class="rv-ch"><h2>Product pictures: best sellers of the period</h2></div><div class="tablewrap"><table class="dt"><thead><tr><th>Product</th><th>Code</th><th>Catalogue photo</th><th>Picture in Odoo</th><th>Test</th></tr></thead><tbody>${a.pictures.products.map((p) => `<tr><td>${e(p.name)}</td><td class="mono">${e(p.code)}</td><td>${p.catalogue ? '✓' : '–'}</td><td>${e(p.odoo)}${p.kb ? ' · ' + p.kb + ' KB' : ''}</td><td><img src="/api/odoo?catalog=img&id=${p.id}" width="40" height="40" style="object-fit:cover;border-radius:6px;background:#eee" alt="" onerror="this.replaceWith(document.createTextNode('does not load'))"></td></tr>`).join('')}</tbody></table></div><p class="rv-note">Picture field read: ${e(a.pictures.field)}. "Test" loads each picture the way the product tables do.</p></section>` : ''}
     ${(a.notes || []).length ? `<div class="rv-warn">${a.notes.map(e).join('<br>')}</div>` : ''}`;
   }
   root.innerHTML = `<div class="rvw"><header class="rv-hero"><div><p class="eyebrow">Super Admin · Odoo</p><h1>Numbers check</h1><p class="muted">Odoo's own totals for a month, next to what the dashboard shows, and why they differ.</p></div></header>

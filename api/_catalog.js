@@ -75,7 +75,7 @@ async function odooProducts(fresh) {
   }
 }
 
-const MIME = [['/9j/', 'image/jpeg'], ['iVBOR', 'image/png'], ['R0lGO', 'image/gif'], ['UklGR', 'image/webp']];
+export const MIME = [['/9j/', 'image/jpeg'], ['iVBOR', 'image/png'], ['R0lGO', 'image/gif'], ['UklGR', 'image/webp'], ['PHN2', 'image/svg+xml'], ['PD94', 'image/svg+xml'], ['Qk', 'image/bmp'], ['AAAA', 'image/avif'], ['SUkq', 'image/tiff'], ['TU0A', 'image/tiff']];
 async function sendImage(req, res) {
   const id = Number(req.query.id);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'Unknown product.');
@@ -84,7 +84,9 @@ async function sendImage(req, res) {
   const have = await fieldsOf(cfg, 'product.product');
   const f = have && have.has('image_512') ? 'image_512' : have && have.has('image_256') ? 'image_256' : '';
   const got = f ? await call(cfg, 'product.product', 'read', [[id], [f]]) : [];
-  const b = got[0] && typeof got[0][f] === 'string' ? got[0][f] : '', m = b && MIME.find(([p]) => b.startsWith(p));
+  const b = got[0] && typeof got[0][f] === 'string' ? got[0][f] : '';
+  // any picture Odoo holds is sent; an unknown format goes as a plain image and the browser recognises it
+  const m = b && (MIME.find(([p]) => b.startsWith(p)) || ['', 'image/png']);
   if (!m) { res.setHeader('Cache-Control', 'private, max-age=600'); return res.status(404).json({ error: 'No picture.' }); }
   res.setHeader('Content-Type', m[1]);
   res.setHeader('Cache-Control', 'private, max-age=604800');
