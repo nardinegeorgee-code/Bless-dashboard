@@ -2803,7 +2803,7 @@ initCash({money:v=>money(v),esc,rerender:()=>renderOdoo()});
 initSalaries({money:v=>money(v),esc,rerender:()=>renderOdoo()});
 initMarketing({api,esc,users:()=>S.users||[],route:()=>S.route,toast});
 initWeekplan({api,esc,route:()=>S.route,toast});
-initMeeting({api,esc,users:()=>S.users||[],route:()=>S.route,toast});
+initMeeting({upload:(f,type)=>upload('meeting/'+f.name.replace(/[^\w.\-\u0600-\u06ff ]+/g,'_'),f,{access:'public',handleUploadUrl:'/api/upload',contentType:type}),api,esc,users:()=>S.users||[],route:()=>S.route,toast});
 initCheck({api,esc,route:()=>S.route});
 initMonitor({api,esc,avatar:a=>avatarSVG(a),roles:ROLES,users:()=>S.users||[],route:()=>S.route,toast});
 const OD_CEO=new Set(['forecast']); // Super Admin and CEO only
@@ -3265,7 +3265,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('change',async e=>{
   const t=e.target;
   if(t.id==='sheet-file'&&t.files&&t.files[0]){const f=t.files[0];try{const rows=/\.xlsx$/i.test(f.name)?parseXlsx(await f.arrayBuffer()):parseDelim(await f.text());t.value='';sheetSend(rows,f.name)}catch(x){toast(x.message||'Could not read that file')}return}
-  if(t.matches('input[type=file]')){addFiles(t.dataset.kind,[...t.files]);t.value=''}
+  if(t.matches('input[type=file][data-kind]')){addFiles(t.dataset.kind,[...t.files]);t.value=''}
   else if(t.id==='mc-m'||t.id==='mc-y'){if(t.id==='mc-m')S.mc.key=t.value;else{const k=S.mc.keys.filter(k=>k.startsWith(t.value)).sort();const cur=(S.mc.key||perMonthSel()||'').slice(5);S.mc.key=k.find(x=>x.slice(5)===cur)||k[k.length-1]||S.mc.key}S.route==='odoo'?renderOdoo():renderShop()}
   else if(t.dataset&&t.dataset.perx){perChange(t)}
   else if(t.id&&t.id.startsWith('per-')){if((t.id==='per-q'||t.id==='per-y')&&S.per.mode==='quarter'){const q=+(document.getElementById('per-q').value),y=+(document.getElementById('per-y').value);if(!perQuarter(y,q)){toast('That quarter has not started yet');perRender();return}perReload()}else perChange(t)}
