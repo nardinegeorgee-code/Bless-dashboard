@@ -5,6 +5,12 @@ const ALLOWED = [
   'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml',
   'video/mp4', 'video/webm', 'application/pdf',
   'text/plain', 'text/csv', 'text/markdown', 'application/json',
+  // Updates on weekly meeting tasks (src/meeting.js, FT): iPhone photos and videos, Office, design files, ZIP
+  'image/heic', 'video/quicktime', 'application/zip', 'application/postscript', 'image/vnd.adobe.photoshop',
+  'application/msword', 'application/vnd.ms-excel', 'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 ];
 
 // Files go straight from the browser to Vercel Blob (so they are not limited by the

@@ -2,12 +2,35 @@
  * Super Admin adds a meeting by pasting the follow-up email (src/meetingParse.js) or by hand; teams report progress.
  * Server: api/_meetings.js through /api/data?mt=... Styles are prefixed .me2-. */
 import { parseMail, addDays, weekday } from './meetingParse.js';
-let H = { api: async () => ({}), esc: (s) => String(s ?? ''), users: () => [], route: () => '', toast: () => {} };
+let H = { upload: async () => ({}), api: async () => ({}), esc: (s) => String(s ?? ''), users: () => [], route: () => '', toast: () => {} };
 export function initMeeting(h) { H = { ...H, ...h }; }
 
 const ST = { todo: 'To do', progress: 'In progress', blocked: 'Blocked', done: 'Done' };
 const TC = ['#B9577D', '#8B5CF6', '#C77B1B', '#0E8F9C', '#3B78E0', '#1F9D74', '#7A2F64', '#64748B'];
-const M = { data: null, err: '', sel: '', team: '', draft: null, mail: '', busy: false, note: null, noteText: '' };
+const M = { data: null, err: '', sel: '', team: '', draft: null, mail: '', busy: false, note: null, noteText: '', pick: [], up: [], rm: [], prog: '' };
+const OX = 'application/vnd.openxmlformats-officedocument.';
+/* Files an update can carry (the same types are allowed in api/upload.js) */
+const FT = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', heic: 'image/heic', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv', doc: 'application/msword', docx: OX + 'wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: OX + 'spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint', pptx: OX + 'presentationml.presentation', psd: 'image/vnd.adobe.photoshop', ai: 'application/postscript', zip: 'application/zip' };
+const ext = (n) => (String(n).split('.').pop() || '').toLowerCase();
+const MB = (b) => (b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(1) + ' MB');
+const openNote = (id, text) => { M.note = id; M.noteText = text || ''; M.pick = []; M.up = []; M.rm = []; };
+function addPick(files) {
+  const bad = [];
+  for (const f of files) { if (!FT[ext(f.name)]) bad.push(`${f.name} (type not supported)`); else if (f.size > 20 * 1048576) bad.push(`${f.name} (over 20 MB)`); else if (M.pick.length + M.up.length >= 20) bad.push(`${f.name} (20 at a time)`); else M.pick.push(f); }
+  if (bad.length) H.toast('Not added: ' + bad.join(', '));
+  draw();
+}
+function filesHTML(files) {
+  return files.length ? `<div class="me2-fs">${files.map((f) => { const pic = /^image\/(png|jpeg|gif|webp|svg)/.test(f.type), tip = `${f.name} · ${MB(f.size)}${f.by ? ' · ' + f.by : ''}`; return `<a href="${e(f.url)}" target="_blank" rel="noopener" title="${e(tip)}"${pic ? ` data-act="zoom" data-src="${e(f.url)}" data-cap="${e(f.name)}"` : ''}>${pic ? `<img loading="lazy" src="${e(f.url)}" alt="">` : `<i>${e(ext(f.name).slice(0, 4).toUpperCase())}</i>`}<span>${e(f.name)}</span></a>`; }).join('')}</div>` : '';
+}
+function noteForm(t) {
+  const row = (name, size, act, i) => `<li><span>${e(name)} <small>${MB(size)}</small></span><button type="button" class="btn sm ghost" data-mt="${act}" data-i="${i}" aria-label="Remove ${e(name)}"${M.busy ? ' disabled' : ''}>Remove</button></li>`;
+  const keep = t.files.filter((f) => !M.rm.includes(f.url));
+  return `<form class="me2-nf" data-mtf="${e(t.id)}"><textarea class="textarea" data-mtn="1" maxlength="1000" aria-label="Update on ${e(t.title)}" placeholder="What is done, or what is blocking you?">${e(M.noteText)}</textarea>
+    ${keep.length + M.up.length + M.pick.length ? `<ul class="me2-pk">${keep.map((f) => row(f.name, f.size, 'f-rm', t.files.indexOf(f))).join('')}${M.up.map((f, i) => row(f.name, f.size, 'f-up', i)).join('')}${M.pick.map((f, i) => row(f.name, f.size, 'f-pick', i)).join('')}</ul>` : ''}
+    <label class="me2-at"><input type="file" multiple data-mtp="1"${M.busy ? ' disabled' : ''}><b>+ Add files or pictures</b><small>Choose, drop or paste. Pictures, video, PDF, Word, Excel, PowerPoint, PSD, AI or ZIP, up to 20 MB each.</small></label>
+    <span><button class="btn sm primary"${M.busy ? ' disabled' : ''}>${M.busy ? M.prog || 'Saving…' : 'Save update'}</button><button type="button" class="btn sm ghost" data-mt="note-x"${M.busy ? ' disabled' : ''}>Cancel</button></span></form>`;
+}
 const e = (s) => H.esc(s);
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
 const fD = (d, o = { weekday: 'short', day: 'numeric', month: 'short' }) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
@@ -90,8 +113,8 @@ function teamCard(name, list, showMeeting) {
   return `<section class="panel rv-card me2-team" style="--tc:${color(name)}"><div class="rv-ch"><h2>${e(name)}</h2><span class="muted">${dn} of ${list.length} done</span></div><ul class="me2-list">${list.map((t) => {
     const who = userName(t.owner), mt = M.data.meetings.find((x) => x.id === t.meeting);
     return `<li class="${t.status === 'done' ? 'is-done' : ''}"><div class="me2-tx"><b>${e(t.title)}</b>${t.details ? `<p>${e(t.details)}</p>` : ''}<span class="me2-meta">${[who && 'With ' + e(who), showMeeting && mt && 'Meeting of ' + fD(mt.date, { day: 'numeric', month: 'short' })].filter(Boolean).join(' · ')}</span>
-      ${M.note === t.id ? `<form class="me2-nf" data-mtf="${e(t.id)}"><textarea class="textarea" data-mtn="1" maxlength="1000" aria-label="Update on ${e(t.title)}" placeholder="What is done, or what is blocking you?">${e(M.noteText)}</textarea><span><button class="btn sm primary"${M.busy ? ' disabled' : ''}>Save update</button><button type="button" class="btn sm ghost" data-mt="note-x">Cancel</button></span></form>`
-      : t.note ? `<p class="me2-up"><b>${e(t.noteBy)}:</b> ${e(t.note)}${can ? ` <button data-mt="note" data-id="${e(t.id)}">Edit</button>` : ''}</p>` : can ? `<button class="me2-add" data-mt="note" data-id="${e(t.id)}">+ Add an update</button>` : ''}</div>
+      ${M.note === t.id ? noteForm(t)
+      : `${t.note ? `<p class="me2-up"><b>${e(t.noteBy)}:</b> ${e(t.note)}</p>` : ''}${filesHTML(t.files)}${can ? `<button class="me2-add" data-mt="note" data-id="${e(t.id)}">${t.note || t.files.length ? 'Edit update or files' : '+ Add an update or files'}</button>` : ''}`}</div>
       <div class="me2-due${late(t) ? ' late' : t.status !== 'done' && gap(today(), t.due) <= 2 ? ' soon' : ''}"><b>${fD(t.due)}</b><span>${dueText(t)}</span></div>
       ${can ? `<select class="select me2-st s-${t.status}" data-mts="status" data-id="${e(t.id)}" aria-label="Status of ${e(t.title)}"${M.busy ? ' disabled' : ''}>${Object.entries(ST).map(([k, l]) => `<option value="${k}"${k === t.status ? ' selected' : ''}>${l}</option>`).join('')}</select>` : `<span class="me2-st ro s-${t.status}">${ST[t.status]}</span>`}</li>`;
   }).join('')}</ul></section>`;
@@ -139,15 +162,31 @@ document.addEventListener('click', async (ev) => {
   else if (a === 'rm') { const t = d.tasks[+b.dataset.i]; if (t.title && !confirm(`Remove "${t.title}"?`)) return; if (t.id) d.removed.push(t.id); d.tasks.splice(+b.dataset.i, 1); draw(); }
   else if (a === 'cancel') { if (meetLeaveOk()) { M.draft = null; draw(); window.scrollTo(0, 0); } }
   else if (a === 'save') { const ok = await post({ action: 'save', id: d.id, date: d.date, title: d.title, notes: d.notes, removed: d.removed, tasks: d.tasks }, 'Meeting saved.'); if (ok) { M.draft = null; M.team = ''; } draw(); if (ok) window.scrollTo(0, 0); }
-  else if (a === 'note') { const t = M.data.tasks.find((x) => x.id === b.dataset.id); M.note = t.id; M.noteText = t.note; draw(); const n = document.querySelector('[data-mtn]'); if (n) n.focus(); }
-  else if (a === 'note-x') { M.note = null; draw(); }
+  else if (a === 'note') { const t = M.data.tasks.find((x) => x.id === b.dataset.id); if ((M.pick.length || M.up.length) && !confirm('Leave the other update without saving its files?')) return; openNote(t.id, t.note); draw(); const n = document.querySelector('[data-mtn]'); if (n) n.focus(); }
+  else if (a === 'note-x') { openNote(null); draw(); }
+  else if (a === 'f-pick' || a === 'f-up') { M[a === 'f-up' ? 'up' : 'pick'].splice(+b.dataset.i, 1); draw(); }
+  else if (a === 'f-rm') { const t = M.data.tasks.find((x) => x.id === M.note); M.rm.push(t.files[+b.dataset.i].url); draw(); }
 });
 document.addEventListener('submit', async (ev) => {
   const id = ev.target.dataset && ev.target.dataset.mtf; if (!id || !on()) return;
   ev.preventDefault();
-  if (await post({ action: 'status', id, status: M.data.tasks.find((t) => t.id === id).status, note: M.noteText }, 'Update saved.')) M.note = null;
+  if (M.busy) return;
+  // Files go up first. One that fails stays in the list, so pressing Save again sends only what is missing.
+  const all = M.pick.slice(), failed = [];
+  M.busy = true;
+  for (let i = 0; i < all.length; i++) {
+    M.prog = `Uploading ${i + 1} of ${all.length}…`; draw();
+    const f = all[i], type = FT[ext(f.name)];
+    try { const r = await H.upload(f, type); M.up.push({ url: r.url, name: f.name, type, size: f.size }); M.pick.splice(M.pick.indexOf(f), 1); } catch (err) { failed.push(f.name); }
+  }
+  M.busy = false; M.prog = '';
+  if (failed.length) { H.toast('Could not upload ' + failed.join(', ') + '. Press Save update to try again.'); return draw(); }
+  const t = M.data.tasks.find((x) => x.id === id);
+  if (t && await post({ action: 'status', id, status: t.status, note: M.noteText, addFiles: M.up, removeFiles: M.rm }, 'Update saved.')) openNote(null);
   draw();
 });
+document.addEventListener('paste', (ev) => { const f = on() && M.note && !M.busy && ev.clipboardData ? [...ev.clipboardData.files] : []; if (f.length) { ev.preventDefault(); addPick(f); } });
+for (const k of ['dragover', 'drop']) document.addEventListener(k, (ev) => { const z = on() && !M.busy && ev.target.closest && ev.target.closest('.me2-nf'); if (!z || !ev.dataTransfer || ![...ev.dataTransfer.types].includes('Files')) return; ev.preventDefault(); if (k === 'drop') addPick([...ev.dataTransfer.files]); });
 document.addEventListener('input', (ev) => {
   const t = ev.target, s = t && t.dataset; if (!s || !on()) return;
   if (s.mtm) M.mail = t.value; else if (s.mtn) M.noteText = t.value;
@@ -156,10 +195,11 @@ document.addEventListener('input', (ev) => {
 });
 document.addEventListener('change', async (ev) => {
   const t = ev.target, s = t && t.dataset; if (!s || !on()) return;
+  if (s.mtp) return addPick([...t.files]);
   if (s.mtd === 'date' || /\.due$/.test(s.mtt || '')) return setTimeout(draw, 0);
-  if (s.mts === 'sel') { M.sel = t.value; M.note = null; draw(); }
+  if (s.mts === 'sel') { if (!meetLeaveOk()) return draw(); M.sel = t.value; openNote(null); draw(); }
   else if (s.mts === 'status') { await post({ action: 'status', id: s.id, status: t.value }, t.value === 'blocked' ? 'Saved. Add an update to say what is blocking it.' : 'Status saved.'); draw(); }
 });
-export function meetLeaveOk() { return !on() || !M.draft || confirm('Leave without saving this meeting?'); }
-export function meetClean() { M.draft = null; M.note = null; }
-window.addEventListener('beforeunload', (ev) => { if (on() && M.draft) { ev.preventDefault(); ev.returnValue = ''; } });
+export function meetLeaveOk() { return !on() || !(M.draft || M.pick.length || M.up.length) || confirm(M.draft ? 'Leave without saving this meeting?' : 'Leave without saving your files?'); }
+export function meetClean() { M.draft = null; openNote(null); }
+window.addEventListener('beforeunload', (ev) => { if (on() && (M.draft || M.pick.length || M.up.length)) { ev.preventDefault(); ev.returnValue = ''; } });
